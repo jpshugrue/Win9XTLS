@@ -1,21 +1,21 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# End-to-end TLS tests of a native w98get build against `openssl s_server`
+# End-to-end TLS tests of a native w9xget build against `openssl s_server`
 # on localhost. No internet needed. Exercises: TLS 1.3, TLS 1.2, ECDSA and
 # RSA server keys, chain verification, hostname verification, untrusted CA
 # rejection, expired-certificate (clock) detection, HTTP over TLS.
 #
-# usage: tests/tls_local.sh build/posix/w98get
+# usage: tests/tls_local.sh build/posix/w9xget
 set -u
-W98GET=${1:-build/posix/w98get}
+W9XGET=${1:-build/posix/w9xget}
 WORK=build/posix/tls-test
 PORT=${TLS_TEST_PORT:-44330}
 PASS=0
 FAIL=0
 mkdir -p "$WORK"
 cd "$WORK" || exit 1
-W98GET=$(cd - >/dev/null; cd "$(dirname "$W98GET")" && pwd)/$(basename "$W98GET")
+W9XGET=$(cd - >/dev/null; cd "$(dirname "$W9XGET")" && pwd)/$(basename "$W9XGET")
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing: $1"; exit 1; }; }
 need openssl
@@ -36,10 +36,10 @@ EOF
 
 mkca() { # name keyopts
   openssl req -x509 -new -nodes -newkey "$2" -keyout "$1.key" -out "$1.pem" \
-    -days 3650 -subj "/CN=Win98TLS Test $1" -extensions ca -config ext.cnf \
+    -days 3650 -subj "/CN=Win9XTLS Test $1" -extensions ca -config ext.cnf \
     >/dev/null 2>&1 \
     || openssl req -x509 -new -nodes -newkey "$2" -keyout "$1.key" -out "$1.pem" \
-       -days 3650 -subj "/CN=Win98TLS Test $1" \
+       -days 3650 -subj "/CN=Win9XTLS Test $1" \
        -addext basicConstraints=critical,CA:TRUE \
        -addext keyUsage=critical,keyCertSign,cRLSign >/dev/null 2>&1
 }
@@ -86,7 +86,7 @@ EOF
       -enddate 20020101000000Z -extfile ext.cnf -extensions srv >/dev/null 2>&1
   fi
 fi
-echo "Win98TLS says hello over TLS" > index.html  # served by s_server -WWW
+echo "Win9XTLS says hello over TLS" > index.html  # served by s_server -WWW
 
 # ---- Helpers -------------------------------------------------------------
 SERVER_PID=
@@ -116,17 +116,17 @@ expect() { # description expected-exit grep-pattern command...
 }
 
 URL=https://localhost:$PORT/index.html
-G="$W98GET --seed seed.rnd"
+G="$W9XGET --seed seed.rnd"
 
 # ---- Tests ---------------------------------------------------------------
 start_server srv_ec.pem srv_ec.key
 expect "TLS 1.3 ECDSA, trusted CA"     0 "TLSv1.3" $G -v --ca-only --ca ca_ec.pem "$URL"
-expect "body delivered"                0 "Win98TLS says hello" $G --ca-only --ca ca_ec.pem "$URL"
+expect "body delivered"                0 "Win9XTLS says hello" $G --ca-only --ca ca_ec.pem "$URL"
 expect "TLS 1.2 forced"                0 "TLSv1.2" $G -v --tls12 --ca-only --ca ca_ec.pem "$URL"
 expect "untrusted CA rejected"         2 "not trusted" $G --ca-only --ca ca_other.pem "$URL"
 expect "built-in roots don't trust it" 2 "not trusted" $G "$URL"
 expect "hostname mismatch rejected"    2 "not trusted\|match" $G --ca-only --ca ca_ec.pem "https://127.0.0.1:$PORT/index.html"
-expect "insecure mode connects"        0 "Win98TLS says hello" $G --insecure "https://127.0.0.1:$PORT/index.html"
+expect "insecure mode connects"        0 "Win9XTLS says hello" $G --insecure "https://127.0.0.1:$PORT/index.html"
 expect "benchmark mode"                0 "avg" $G --bench 3 --ca-only --ca ca_ec.pem "$URL"
 stop_server
 
@@ -147,7 +147,7 @@ if [ -s srv_old.pem ]; then
 fi
 
 # HTTP features over TLS, against a Python HTTPS server.
-HERE_TESTS=$(cd "$(dirname "$W98GET")/../../tests" && pwd)
+HERE_TESTS=$(cd "$(dirname "$W9XGET")/../../tests" && pwd)
 python3 "$HERE_TESTS/https_server.py" srv_ec.pem srv_ec.key "$PORT" >py.log 2>&1 &
 SERVER_PID=$!
 i=0

@@ -1,17 +1,17 @@
 /*
- * w98_http.c -- tiny HTTP/1.1 client over any byte stream.
+ * w9x_http.c -- tiny HTTP/1.1 client over any byte stream.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include <stdlib.h>
 #include <string.h>
-#include "w98_http.h"
+#include "w9x_http.h"
 
 /* Apps talking to APIs with a User-Agent policy (e.g. Wikimedia) should
  * send their own "User-Agent:" in extra_headers, including contact info. */
-#define USER_AGENT "Win98TLS/0.1 (retro-computing HTTPS client)"
+#define USER_AGENT "Win9XTLS/0.1 (retro-computing HTTPS client)"
 
 typedef struct {
-    const w98http_io *io;
+    const w9xhttp_io *io;
     char  buf[2048];
     int   pos, len;
     int   eof;
@@ -44,39 +44,39 @@ static int rd_line(reader *r, char *out, int cap)
             if (r->buf[i] == '\n') {
                 int n = i - r->pos;
                 if (n > 0 && r->buf[i - 1] == '\r') n--;
-                if (n >= cap) return W98HTTP_ERR_TOOBIG;
+                if (n >= cap) return W9XHTTP_ERR_TOOBIG;
                 memcpy(out, r->buf + r->pos, (size_t)n);
                 out[n] = '\0';
                 r->pos = i + 1;
                 return n;
             }
         }
-        if (r->len - r->pos >= (int)sizeof(r->buf)) return W98HTTP_ERR_TOOBIG;
+        if (r->len - r->pos >= (int)sizeof(r->buf)) return W9XHTTP_ERR_TOOBIG;
         i = rd_fill(r);
-        if (i < 0) return W98HTTP_ERR_IO;
-        if (i == 0) return W98HTTP_ERR_TRUNC;
+        if (i < 0) return W9XHTTP_ERR_IO;
+        if (i == 0) return W9XHTTP_ERR_TRUNC;
     }
 }
 
 /* Deliver up to `want` body bytes (want < 0: until EOF). */
-static int rd_body(reader *r, long want, w98http_body_fn body, void *user,
+static int rd_body(reader *r, long want, w9xhttp_body_fn body, void *user,
                    long *delivered)
 {
     while (want != 0) {
         int avail, n;
         if (r->pos >= r->len) {
             int f = rd_fill(r);
-            if (f < 0) return W98HTTP_ERR_IO;
-            if (f == 0) return want < 0 ? W98HTTP_OK : W98HTTP_ERR_TRUNC;
+            if (f < 0) return W9XHTTP_ERR_IO;
+            if (f == 0) return want < 0 ? W9XHTTP_OK : W9XHTTP_ERR_TRUNC;
         }
         avail = r->len - r->pos;
         n = (want >= 0 && (long)avail > want) ? (int)want : avail;
-        if (body && body(user, r->buf + r->pos, n) != 0) return W98HTTP_ERR_ABORT;
+        if (body && body(user, r->buf + r->pos, n) != 0) return W9XHTTP_ERR_ABORT;
         r->pos += n;
         *delivered += n;
         if (want > 0) want -= n;
     }
-    return W98HTTP_OK;
+    return W9XHTTP_OK;
 }
 
 static int ci_prefix(const char *s, const char *prefix)
@@ -115,17 +115,17 @@ static void copy_trim(char *dst, int cap, const char *src)
     dst[n] = '\0';
 }
 
-static int write_all(const w98http_io *io, const char *s, int len)
+static int write_all(const w9xhttp_io *io, const char *s, int len)
 {
     while (len > 0) {
         int n = io->write(io->ctx, s, len);
-        if (n <= 0) return W98HTTP_ERR_IO;
+        if (n <= 0) return W9XHTTP_ERR_IO;
         s += n; len -= n;
     }
-    return W98HTTP_OK;
+    return W9XHTTP_OK;
 }
 
-static int send_request(const w98http_io *io, const char *method,
+static int send_request(const w9xhttp_io *io, const char *method,
                         const char *host, const char *path,
                         const char *extra)
 {
@@ -133,7 +133,7 @@ static int send_request(const w98http_io *io, const char *method,
                   (extra ? strlen(extra) : 0) + strlen(USER_AGENT) + 96;
     char *req = (char *)malloc(need);
     int r;
-    if (req == NULL) return W98HTTP_ERR_IO;
+    if (req == NULL) return W9XHTTP_ERR_IO;
     strcpy(req, method); strcat(req, " "); strcat(req, path);
     strcat(req, " HTTP/1.1\r\nHost: "); strcat(req, host);
     strcat(req, "\r\n");
@@ -147,26 +147,26 @@ static int send_request(const w98http_io *io, const char *method,
     return r;
 }
 
-int w98http_request(const w98http_io *io, const char *method,
+int w9xhttp_request(const w9xhttp_io *io, const char *method,
                     const char *host, const char *path,
                     const char *extra_headers,
-                    w98http_response *resp,
-                    w98http_body_fn body, void *user)
+                    w9xhttp_response *resp,
+                    w9xhttp_body_fn body, void *user)
 {
     reader *r;
     char line[1024];
     int n, rc, conn_close = 0, conn_keep = 0, no_body;
 
     if (!io || !io->read || !io->write || !method || !host || !path || !resp)
-        return W98HTTP_ERR_ARG;
+        return W9XHTTP_ERR_ARG;
     memset(resp, 0, sizeof(*resp));
     resp->content_length = -1;
 
     rc = send_request(io, method, host, path, extra_headers);
-    if (rc != W98HTTP_OK) return rc;
+    if (rc != W9XHTTP_OK) return rc;
 
     r = (reader *)calloc(1, sizeof(*r));
-    if (r == NULL) return W98HTTP_ERR_IO;
+    if (r == NULL) return W9XHTTP_ERR_IO;
     r->io = io;
 
     /* Status line; skip any 1xx interim responses. */
@@ -175,7 +175,7 @@ int w98http_request(const w98http_io *io, const char *method,
         if (n < 0) { free(r); return n; }
         if (strncmp(line, "HTTP/1.", 7) != 0 || n < 12 ||
             line[8] != ' ' || line[9] < '1' || line[9] > '5') {
-            free(r); return W98HTTP_ERR_PROTO;
+            free(r); return W9XHTTP_ERR_PROTO;
         }
         resp->http_minor = line[7] - '0';
         resp->status = atoi(line + 9);
@@ -192,7 +192,7 @@ int w98http_request(const w98http_io *io, const char *method,
         n = rd_line(r, line, sizeof(line));
         if (n < 0) {
             free(r);
-            return n == W98HTTP_ERR_TOOBIG ? W98HTTP_ERR_PROTO : n;
+            return n == W9XHTTP_ERR_TOOBIG ? W9XHTTP_ERR_PROTO : n;
         }
         if (n == 0) break;
         if (ci_prefix(line, "content-length:"))
@@ -216,27 +216,27 @@ int w98http_request(const w98http_io *io, const char *method,
               resp->status == 304 || (resp->status >= 100 && resp->status < 200);
 
     if (no_body) {
-        rc = W98HTTP_OK;
+        rc = W9XHTTP_OK;
     } else if (resp->chunked) {
-        rc = W98HTTP_OK;
+        rc = W9XHTTP_OK;
         for (;;) {
             long size;
             char *end;
             n = rd_line(r, line, sizeof(line));
-            if (n < 0) { rc = n == W98HTTP_ERR_TOOBIG ? W98HTTP_ERR_PROTO : n; break; }
+            if (n < 0) { rc = n == W9XHTTP_ERR_TOOBIG ? W9XHTTP_ERR_PROTO : n; break; }
             size = strtol(line, &end, 16);
-            if (end == line || size < 0) { rc = W98HTTP_ERR_PROTO; break; }
+            if (end == line || size < 0) { rc = W9XHTTP_ERR_PROTO; break; }
             if (size == 0) {
                 do {                  /* trailers */
                     n = rd_line(r, line, sizeof(line));
                 } while (n > 0);
-                if (n < 0) rc = n == W98HTTP_ERR_TOOBIG ? W98HTTP_ERR_PROTO : n;
+                if (n < 0) rc = n == W9XHTTP_ERR_TOOBIG ? W9XHTTP_ERR_PROTO : n;
                 break;
             }
             rc = rd_body(r, size, body, user, &resp->body_bytes);
-            if (rc != W98HTTP_OK) break;
+            if (rc != W9XHTTP_OK) break;
             n = rd_line(r, line, sizeof(line));     /* CRLF after data */
-            if (n != 0) { rc = n < 0 ? n : W98HTTP_ERR_PROTO; break; }
+            if (n != 0) { rc = n < 0 ? n : W9XHTTP_ERR_PROTO; break; }
         }
     } else if (resp->content_length >= 0) {
         rc = rd_body(r, resp->content_length, body, user, &resp->body_bytes);
@@ -247,12 +247,12 @@ int w98http_request(const w98http_io *io, const char *method,
 
     /* Bytes beyond this response mean we cannot safely reuse the stream. */
     if (r->pos < r->len) resp->keep_alive = 0;
-    if (rc != W98HTTP_OK) resp->keep_alive = 0;
+    if (rc != W9XHTTP_OK) resp->keep_alive = 0;
     free(r);
     return rc;
 }
 
-int w98http_parse_url(const char *url, char *scheme, int scheme_cap,
+int w9xhttp_parse_url(const char *url, char *scheme, int scheme_cap,
                       char *host, int host_cap, unsigned short *port,
                       char *path, int path_cap)
 {
@@ -297,16 +297,16 @@ int w98http_parse_url(const char *url, char *scheme, int scheme_cap,
     return 0;
 }
 
-const char *w98http_strerror(int err)
+const char *w9xhttp_strerror(int err)
 {
     switch (err) {
-    case W98HTTP_OK:         return "ok";
-    case W98HTTP_ERR_IO:     return "transport error";
-    case W98HTTP_ERR_PROTO:  return "malformed HTTP response";
-    case W98HTTP_ERR_TRUNC:  return "response truncated";
-    case W98HTTP_ERR_ABORT:  return "aborted by body callback";
-    case W98HTTP_ERR_ARG:    return "invalid argument";
-    case W98HTTP_ERR_TOOBIG: return "header line too long";
+    case W9XHTTP_OK:         return "ok";
+    case W9XHTTP_ERR_IO:     return "transport error";
+    case W9XHTTP_ERR_PROTO:  return "malformed HTTP response";
+    case W9XHTTP_ERR_TRUNC:  return "response truncated";
+    case W9XHTTP_ERR_ABORT:  return "aborted by body callback";
+    case W9XHTTP_ERR_ARG:    return "invalid argument";
+    case W9XHTTP_ERR_TOOBIG: return "header line too long";
     default:                 return "unknown HTTP error";
     }
 }

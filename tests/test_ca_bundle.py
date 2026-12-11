@@ -31,11 +31,11 @@ def main():
     roots = ca_bundle.load_roots()
     with open(ca_bundle.OUT_C) as f:
         c_src = f.read()
-    m = re.search(r"w98_ca_bundle_count = (\d+)u", c_src)
+    m = re.search(r"w9x_ca_bundle_count = (\d+)u", c_src)
     if not m or int(m.group(1)) != len(roots):
         print("FAIL ca_bundle_data.c is stale: run `make cas`"); fails += 1
     else:
-        body = c_src.split("w98_ca_bundle_der[] = {", 1)[1]
+        body = c_src.split("w9x_ca_bundle_der[] = {", 1)[1]
         blob = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", body))
         expect = b"".join(r["der"] for r in roots)
         if hashlib.sha256(blob).digest() != hashlib.sha256(expect).digest():

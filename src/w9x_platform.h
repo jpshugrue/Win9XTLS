@@ -1,0 +1,75 @@
+/*
+ * w9x_platform.h -- the only OS-facing interface in Win9XTLS.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Two implementations exist:
+ *   platform_win32.c  -- Windows 95/98/ME/NT4+ (Winsock 2, ANSI APIs only)
+ *   platform_posix.c  -- macOS / Linux, for fast native testing
+ *
+ * Everything else in the library is portable C89.
+ */
+#ifndef W9X_PLATFORM_H
+#define W9X_PLATFORM_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Opaque socket handle; -1 means "no socket". Wide enough for SOCKET. */
+typedef long w9xp_sock;
+#define W9XP_BAD_SOCK (-1L)
+
+/* Return codes for the socket helpers. */
+#define W9XP_OK        0
+#define W9XP_ERR      (-1)
+#define W9XP_TIMEOUT  (-2)
+#define W9XP_CLOSED   (-3)
+#define W9XP_RESOLVE  (-4)
+
+int  w9xp_net_init(void);          /* WSAStartup on Windows; no-op on POSIX */
+void w9xp_net_cleanup(void);
+
+/* Resolve host (name or dotted quad) to an IPv4 address in network order. */
+int  w9xp_resolve4(const char *host, unsigned long *addr_be);
+
+/* TCP. */
+int  w9xp_tcp_connect(unsigned long addr_be, unsigned short port,
+                      unsigned long timeout_ms, w9xp_sock *out);
+/* >0 bytes sent, or W9XP_ERR / W9XP_TIMEOUT */
+int  w9xp_tcp_send(w9xp_sock s, const void *buf, int len,
+                   unsigned long timeout_ms);
+/* >0 bytes read, W9XP_CLOSED on orderly close, W9XP_ERR / W9XP_TIMEOUT */
+int  w9xp_tcp_recv(w9xp_sock s, void *buf, int len, unsigned long timeout_ms);
+void w9xp_sock_close(w9xp_sock s);
+
+/* UDP (used by SNTP). */
+int  w9xp_udp_open(w9xp_sock *out);
+int  w9xp_udp_sendto(w9xp_sock s, unsigned long addr_be, unsigned short port,
+                     const void *buf, int len);
+int  w9xp_udp_recv(w9xp_sock s, void *buf, int len, unsigned long timeout_ms);
+
+/* Last OS error code, for diagnostics only. */
+int  w9xp_last_os_error(void);
+
+/* Clocks. */
+unsigned long w9xp_ticks_ms(void);  /* monotonic-ish ms counter (may wrap)  */
+long          w9xp_unix_time(void); /* seconds since 1970 per system clock  */
+
+/* Entropy sources. Each call adds what it can to the global pool via
+ * w9x_entropy_add() and returns the number of bits it credited. */
+unsigned w9xp_entropy_os(void);     /* CryptGenRandom / /dev/urandom        */
+unsigned w9xp_entropy_system(void); /* process, memory, disk, cursor state  */
+unsigned w9xp_entropy_jitter(unsigned samples); /* high-res timer jitter    */
+
+/* wolfSSL hook (USER_TICKS): seconds counter, need not match the epoch. */
+unsigned int LowResTimer(void);
+
+/* High-resolution counter for jitter sampling (RDTSC or QPC when present). */
+unsigned long w9xp_hires_counter(void);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* W9X_PLATFORM_H */

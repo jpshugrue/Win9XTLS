@@ -1,4 +1,4 @@
-# Root certificates compiled into Win98TLS, by subject Common Name.
+# Root certificates compiled into Win9XTLS, by subject Common Name.
 #
 # The set covers the CAs behind most of today's HTTPS: Wikimedia, Google,
 # Amazon/CloudFront, Cloudflare, Let's Encrypt sites, and most commercial
@@ -11,7 +11,7 @@
 #   4. review certs/MANIFEST.md and the diff, then commit
 #
 # Applications can always add more roots at run time with
-# w98tls_ctx_add_ca_file().
+# w9xtls_ctx_add_ca_file().
 
 # Let's Encrypt
 ISRG Root X1

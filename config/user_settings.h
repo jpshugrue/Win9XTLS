@@ -1,20 +1,20 @@
 /*
- * user_settings.h -- wolfSSL build profile for Win98TLS
+ * user_settings.h -- wolfSSL build profile for Win9XTLS
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Compiled into wolfSSL with -DWOLFSSL_USER_SETTINGS. The same profile is
- * used for the native (macOS/Linux) test build and the Windows 98 build, so
+ * used for the native (macOS/Linux) test build and the Windows 9x build, so
  * protocol behaviour you test on the Mac is the behaviour you ship.
  *
  * Goals:
  *   - TLS 1.3 + TLS 1.2 client, nothing older.
  *   - Algorithms modern servers (Wikimedia, Google, Cloudflare, ...) negotiate.
  *   - Fast on a Pentium without AES instructions: ChaCha20-Poly1305 first.
- *   - No threads, no filesystem, no sockets inside wolfSSL: Win98TLS supplies
+ *   - No threads, no filesystem, no sockets inside wolfSSL: Win9XTLS supplies
  *     I/O callbacks and the RNG seed itself.
  */
-#ifndef W98TLS_USER_SETTINGS_H
-#define W98TLS_USER_SETTINGS_H
+#ifndef W9XTLS_USER_SETTINGS_H
+#define W9XTLS_USER_SETTINGS_H
 
 /* ---- Platform -------------------------------------------------------- */
 #if defined(_WIN32) && !defined(NOMINMAX)
@@ -91,20 +91,20 @@
 #define WOLFSSL_NO_SHAKE256
 
 /* ---- Random numbers ---------------------------------------------------
- * wolfSSL's Hash-DRBG is seeded from Win98TLS's entropy pool
- * (src/w98_entropy.c), which mixes CryptoAPI (when present), timer jitter,
+ * wolfSSL's Hash-DRBG is seeded from Win9XTLS's entropy pool
+ * (src/w9x_entropy.c), which mixes CryptoAPI (when present), timer jitter,
  * system state, user input events and a persistent seed file. */
 #define HAVE_HASHDRBG
-#define CUSTOM_RAND_GENERATE_SEED w98tls_rng_seed
+#define CUSTOM_RAND_GENERATE_SEED w9xtls_rng_seed
 #ifndef __ASSEMBLER__
-extern int w98tls_rng_seed(unsigned char *output, unsigned int sz);
+extern int w9xtls_rng_seed(unsigned char *output, unsigned int sz);
 #endif
 
 /* ---- Diagnostics ----------------------------------------------------- */
 /* Keep error strings: they are invaluable when debugging on real hardware.
- * Define W98TLS_TINY to strip them. */
-#ifdef W98TLS_TINY
+ * Define W9XTLS_TINY to strip them. */
+#ifdef W9XTLS_TINY
 #  define NO_ERROR_STRINGS
 #endif
 
-#endif /* W98TLS_USER_SETTINGS_H */
+#endif /* W9XTLS_USER_SETTINGS_H */

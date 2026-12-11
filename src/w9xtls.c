@@ -1,5 +1,5 @@
 /*
- * w98tls.c -- TLS client wrapper over wolfSSL.
+ * w9xtls.c -- TLS client wrapper over wolfSSL.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include <stdio.h>
@@ -15,11 +15,11 @@
 #include <wolfssl/error-ssl.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
 
-#include "w98tls.h"
-#include "w98_platform.h"
-#include "w98_entropy.h"
-#include "w98_pem.h"
-#include "w98_ca_bundle.h"
+#include "w9xtls.h"
+#include "w9x_platform.h"
+#include "w9x_entropy.h"
+#include "w9x_pem.h"
+#include "w9x_ca_bundle.h"
 
 #define DEFAULT_TIMEOUT_MS 30000UL
 #define MAX_CA_FILE        (1024L * 1024L)
@@ -36,18 +36,18 @@ static const char DEFAULT_CIPHERS[] =
     "ECDHE-ECDSA-AES256-GCM-SHA384:"
     "ECDHE-RSA-AES256-GCM-SHA384";
 
-struct w98tls_ctx {
+struct w9xtls_ctx {
     WOLFSSL_CTX   *wctx;
-    w98tls_options opt;
+    w9xtls_options opt;
     char           alpn[64];
 };
 
-struct w98tls_conn {
+struct w9xtls_conn {
     WOLFSSL      *ssl;
-    w98p_sock     sock;
+    w9xp_sock     sock;
     unsigned long timeout_ms;
     unsigned long handshake_ms;
-    int           io_status;    /* last W98P_* result seen by the callbacks */
+    int           io_status;    /* last W9XP_* result seen by the callbacks */
 };
 
 static int  g_initialised;
@@ -80,211 +80,211 @@ static void set_detail_wolf(const char *what, int werr)
     strncat(g_detail, num, sizeof(g_detail) - strlen(g_detail) - 1);
 }
 
-const char *w98tls_last_error_detail(void)
+const char *w9xtls_last_error_detail(void)
 {
     return g_detail;
 }
 
-const char *w98tls_strerror(int err)
+const char *w9xtls_strerror(int err)
 {
     switch (err) {
-    case W98TLS_OK:             return "success";
-    case W98TLS_ERR_ARG:        return "invalid argument";
-    case W98TLS_ERR_NOMEM:      return "out of memory";
-    case W98TLS_ERR_INIT:       return "library not initialised";
-    case W98TLS_ERR_ENTROPY:    return "not enough entropy to seed the RNG";
-    case W98TLS_ERR_RESOLVE:    return "host name lookup failed";
-    case W98TLS_ERR_CONNECT:    return "TCP connection failed";
-    case W98TLS_ERR_TIMEOUT:    return "timed out";
-    case W98TLS_ERR_HANDSHAKE:  return "TLS handshake failed";
-    case W98TLS_ERR_VERIFY:     return "server certificate not trusted";
-    case W98TLS_ERR_CLOCK:      return "certificate date check failed (is the system clock right?)";
-    case W98TLS_ERR_IO:         return "TLS I/O error";
-    case W98TLS_ERR_CLOSED:     return "connection closed";
-    case W98TLS_ERR_CA:         return "could not load CA certificate";
+    case W9XTLS_OK:             return "success";
+    case W9XTLS_ERR_ARG:        return "invalid argument";
+    case W9XTLS_ERR_NOMEM:      return "out of memory";
+    case W9XTLS_ERR_INIT:       return "library not initialised";
+    case W9XTLS_ERR_ENTROPY:    return "not enough entropy to seed the RNG";
+    case W9XTLS_ERR_RESOLVE:    return "host name lookup failed";
+    case W9XTLS_ERR_CONNECT:    return "TCP connection failed";
+    case W9XTLS_ERR_TIMEOUT:    return "timed out";
+    case W9XTLS_ERR_HANDSHAKE:  return "TLS handshake failed";
+    case W9XTLS_ERR_VERIFY:     return "server certificate not trusted";
+    case W9XTLS_ERR_CLOCK:      return "certificate date check failed (is the system clock right?)";
+    case W9XTLS_ERR_IO:         return "TLS I/O error";
+    case W9XTLS_ERR_CLOSED:     return "connection closed";
+    case W9XTLS_ERR_CA:         return "could not load CA certificate";
     default:                    return "unknown error";
     }
 }
 
-const char *w98tls_version(void) { return W98TLS_VERSION_STRING; }
-const char *w98tls_wolfssl_version(void) { return wolfSSL_lib_version(); }
+const char *w9xtls_version(void) { return W9XTLS_VERSION_STRING; }
+const char *w9xtls_wolfssl_version(void) { return wolfSSL_lib_version(); }
 
 /* ---------------------------------------------------------------------- */
 /* Library lifetime                                                       */
 /* ---------------------------------------------------------------------- */
 
-int w98tls_global_init(const char *seed_file)
+int w9xtls_global_init(const char *seed_file)
 {
-    if (g_initialised) return W98TLS_OK;
+    if (g_initialised) return W9XTLS_OK;
     g_detail[0] = '\0';
 
-    if (w98p_net_init() != W98P_OK) {
+    if (w9xp_net_init() != W9XP_OK) {
         set_detail("network initialisation (WSAStartup) failed", NULL);
-        return W98TLS_ERR_INIT;
+        return W9XTLS_ERR_INIT;
     }
 
     g_seed_path[0] = '\0';
     if (seed_file != NULL && strlen(seed_file) < sizeof(g_seed_path)) {
         strcpy(g_seed_path, seed_file);
-        w98_entropy_load_seedfile(g_seed_path);
+        w9x_entropy_load_seedfile(g_seed_path);
     }
-    if (w98_entropy_gather() < W98_ENTROPY_MIN_BITS) {
+    if (w9x_entropy_gather() < W9X_ENTROPY_MIN_BITS) {
         set_detail("entropy pool could not be filled; on a GUI app feed "
-                   "window messages with w98tls_entropy_event()", NULL);
-        w98p_net_cleanup();
-        return W98TLS_ERR_ENTROPY;
+                   "window messages with w9xtls_entropy_event()", NULL);
+        w9xp_net_cleanup();
+        return W9XTLS_ERR_ENTROPY;
     }
-    if (g_seed_path[0]) w98_entropy_save_seedfile(g_seed_path);
+    if (g_seed_path[0]) w9x_entropy_save_seedfile(g_seed_path);
 
     if (wolfSSL_Init() != WOLFSSL_SUCCESS) {
         set_detail("wolfSSL_Init failed", NULL);
-        w98p_net_cleanup();
-        return W98TLS_ERR_INIT;
+        w9xp_net_cleanup();
+        return W9XTLS_ERR_INIT;
     }
     g_initialised = 1;
-    return W98TLS_OK;
+    return W9XTLS_OK;
 }
 
-void w98tls_global_cleanup(void)
+void w9xtls_global_cleanup(void)
 {
     if (!g_initialised) return;
-    if (g_seed_path[0]) w98_entropy_save_seedfile(g_seed_path);
+    if (g_seed_path[0]) w9x_entropy_save_seedfile(g_seed_path);
     wolfSSL_Cleanup();
-    w98p_net_cleanup();
+    w9xp_net_cleanup();
     g_initialised = 0;
 }
 
-void w98tls_entropy_event(unsigned long msg, unsigned long wparam,
+void w9xtls_entropy_event(unsigned long msg, unsigned long wparam,
                           unsigned long lparam)
 {
-    w98_entropy_add_event(msg, wparam, lparam);
+    w9x_entropy_add_event(msg, wparam, lparam);
 }
 
 /* ---------------------------------------------------------------------- */
 /* Contexts                                                               */
 /* ---------------------------------------------------------------------- */
 
-void w98tls_options_default(w98tls_options *opt)
+void w9xtls_options_default(w9xtls_options *opt)
 {
     memset(opt, 0, sizeof(*opt));
-    opt->min_version = W98TLS_TLS12;
-    opt->max_version = W98TLS_TLS_ANY;
+    opt->min_version = W9XTLS_TLS12;
+    opt->max_version = W9XTLS_TLS_ANY;
     opt->timeout_ms = DEFAULT_TIMEOUT_MS;
 }
 
-unsigned w98tls_builtin_ca_count(void)
+unsigned w9xtls_builtin_ca_count(void)
 {
-    return w98_ca_bundle_count;
+    return w9x_ca_bundle_count;
 }
 
-int w98tls_ctx_add_ca_der(w98tls_ctx *ctx, const unsigned char *der, size_t len)
+int w9xtls_ctx_add_ca_der(w9xtls_ctx *ctx, const unsigned char *der, size_t len)
 {
     int r;
-    if (ctx == NULL || der == NULL || len == 0) return W98TLS_ERR_ARG;
+    if (ctx == NULL || der == NULL || len == 0) return W9XTLS_ERR_ARG;
     r = wolfSSL_CTX_load_verify_buffer(ctx->wctx, der, (long)len,
                                        WOLFSSL_FILETYPE_ASN1);
     if (r != WOLFSSL_SUCCESS) {
         set_detail_wolf("loading CA certificate", r);
-        return W98TLS_ERR_CA;
+        return W9XTLS_ERR_CA;
     }
     return 1;
 }
 
-int w98tls_ctx_add_ca_pem(w98tls_ctx *ctx, const char *pem, size_t len)
+int w9xtls_ctx_add_ca_pem(w9xtls_ctx *ctx, const char *pem, size_t len)
 {
     unsigned char *der;
     size_t pos = 0;
     int added = 0;
     long n;
 
-    if (ctx == NULL || pem == NULL) return W98TLS_ERR_ARG;
+    if (ctx == NULL || pem == NULL) return W9XTLS_ERR_ARG;
     der = (unsigned char *)malloc(MAX_CERT_DER);
-    if (der == NULL) return W98TLS_ERR_NOMEM;
-    while ((n = w98_pem_next_cert(pem, len, &pos, der, MAX_CERT_DER)) != 0) {
-        if (n < 0) { free(der); set_detail("malformed PEM certificate", NULL); return W98TLS_ERR_CA; }
-        if (w98tls_ctx_add_ca_der(ctx, der, (size_t)n) == 1) added++;
+    if (der == NULL) return W9XTLS_ERR_NOMEM;
+    while ((n = w9x_pem_next_cert(pem, len, &pos, der, MAX_CERT_DER)) != 0) {
+        if (n < 0) { free(der); set_detail("malformed PEM certificate", NULL); return W9XTLS_ERR_CA; }
+        if (w9xtls_ctx_add_ca_der(ctx, der, (size_t)n) == 1) added++;
     }
     free(der);
     if (added == 0) {
         if (g_detail[0] == '\0') set_detail("no certificates found in PEM data", NULL);
-        return W98TLS_ERR_CA;
+        return W9XTLS_ERR_CA;
     }
     return added;
 }
 
-int w98tls_ctx_add_ca_file(w98tls_ctx *ctx, const char *path)
+int w9xtls_ctx_add_ca_file(w9xtls_ctx *ctx, const char *path)
 {
     FILE *f;
     char *buf;
     long size;
     int r;
 
-    if (ctx == NULL || path == NULL) return W98TLS_ERR_ARG;
+    if (ctx == NULL || path == NULL) return W9XTLS_ERR_ARG;
     f = fopen(path, "rb");
-    if (f == NULL) { set_detail("cannot open CA file", path); return W98TLS_ERR_CA; }
+    if (f == NULL) { set_detail("cannot open CA file", path); return W9XTLS_ERR_CA; }
     fseek(f, 0, SEEK_END);
     size = ftell(f);
     fseek(f, 0, SEEK_SET);
     if (size <= 0 || size > MAX_CA_FILE) {
         fclose(f);
         set_detail("CA file empty or too large", path);
-        return W98TLS_ERR_CA;
+        return W9XTLS_ERR_CA;
     }
     buf = (char *)malloc((size_t)size + 1);
-    if (buf == NULL) { fclose(f); return W98TLS_ERR_NOMEM; }
+    if (buf == NULL) { fclose(f); return W9XTLS_ERR_NOMEM; }
     if (fread(buf, 1, (size_t)size, f) != (size_t)size) {
         fclose(f); free(buf);
         set_detail("cannot read CA file", path);
-        return W98TLS_ERR_CA;
+        return W9XTLS_ERR_CA;
     }
     fclose(f);
     buf[size] = '\0';
     if (strstr(buf, "-----BEGIN") != NULL)
-        r = w98tls_ctx_add_ca_pem(ctx, buf, (size_t)size);
+        r = w9xtls_ctx_add_ca_pem(ctx, buf, (size_t)size);
     else
-        r = w98tls_ctx_add_ca_der(ctx, (const unsigned char *)buf, (size_t)size);
+        r = w9xtls_ctx_add_ca_der(ctx, (const unsigned char *)buf, (size_t)size);
     free(buf);
     return r;
 }
 
-static int load_builtin_cas(w98tls_ctx *ctx)
+static int load_builtin_cas(w9xtls_ctx *ctx)
 {
     unsigned i, ok = 0;
-    for (i = 0; i < w98_ca_bundle_count; i++) {
+    for (i = 0; i < w9x_ca_bundle_count; i++) {
         if (wolfSSL_CTX_load_verify_buffer(ctx->wctx,
-                w98_ca_bundle_der + w98_ca_bundle_offset[i],
-                (long)w98_ca_bundle_length[i],
+                w9x_ca_bundle_der + w9x_ca_bundle_offset[i],
+                (long)w9x_ca_bundle_length[i],
                 WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS)
             ok++;
     }
     return (int)ok;
 }
 
-w98tls_ctx *w98tls_ctx_new(const w98tls_options *opt)
+w9xtls_ctx *w9xtls_ctx_new(const w9xtls_options *opt)
 {
-    w98tls_ctx *ctx;
+    w9xtls_ctx *ctx;
     WOLFSSL_METHOD *method;
     int maxv, minv;
 
-    if (!g_initialised) { set_detail("call w98tls_global_init first", NULL); return NULL; }
-    ctx = (w98tls_ctx *)calloc(1, sizeof(*ctx));
+    if (!g_initialised) { set_detail("call w9xtls_global_init first", NULL); return NULL; }
+    ctx = (w9xtls_ctx *)calloc(1, sizeof(*ctx));
     if (ctx == NULL) return NULL;
-    if (opt) ctx->opt = *opt; else w98tls_options_default(&ctx->opt);
+    if (opt) ctx->opt = *opt; else w9xtls_options_default(&ctx->opt);
     if (ctx->opt.timeout_ms == 0) ctx->opt.timeout_ms = DEFAULT_TIMEOUT_MS;
-    if (ctx->opt.min_version == 0) ctx->opt.min_version = W98TLS_TLS12;
+    if (ctx->opt.min_version == 0) ctx->opt.min_version = W9XTLS_TLS12;
     minv = ctx->opt.min_version;
     maxv = ctx->opt.max_version;
 
-    if (maxv == W98TLS_TLS12)
+    if (maxv == W9XTLS_TLS12)
         method = wolfTLSv1_2_client_method();
-    else if (minv == W98TLS_TLS13 || maxv == W98TLS_TLS13)
+    else if (minv == W9XTLS_TLS13 || maxv == W9XTLS_TLS13)
         method = wolfTLSv1_3_client_method();
     else
         method = wolfSSLv23_client_method();
 
     ctx->wctx = wolfSSL_CTX_new(method);
     if (ctx->wctx == NULL) { free(ctx); set_detail("wolfSSL_CTX_new failed", NULL); return NULL; }
-    if (maxv == W98TLS_TLS_ANY && minv != W98TLS_TLS13)
+    if (maxv == W9XTLS_TLS_ANY && minv != W9XTLS_TLS13)
         wolfSSL_CTX_SetMinVersion(ctx->wctx, WOLFSSL_TLSV1_2);
 
     if (wolfSSL_CTX_set_cipher_list(ctx->wctx,
@@ -313,7 +313,7 @@ w98tls_ctx *w98tls_ctx_new(const w98tls_options *opt)
     return ctx;
 }
 
-void w98tls_ctx_free(w98tls_ctx *ctx)
+void w9xtls_ctx_free(w9xtls_ctx *ctx)
 {
     if (ctx == NULL) return;
     if (ctx->wctx) wolfSSL_CTX_free(ctx->wctx);
@@ -326,26 +326,26 @@ void w98tls_ctx_free(w98tls_ctx *ctx)
 
 static int io_recv(WOLFSSL *ssl, char *buf, int sz, void *vctx)
 {
-    w98tls_conn *c = (w98tls_conn *)vctx;
-    int r = w98p_tcp_recv(c->sock, buf, sz, c->timeout_ms);
+    w9xtls_conn *c = (w9xtls_conn *)vctx;
+    int r = w9xp_tcp_recv(c->sock, buf, sz, c->timeout_ms);
     (void)ssl;
-    c->io_status = r < 0 ? r : W98P_OK;
+    c->io_status = r < 0 ? r : W9XP_OK;
     if (r > 0) return r;
     switch (r) {
-    case W98P_CLOSED:  return WOLFSSL_CBIO_ERR_CONN_CLOSE;
-    case W98P_TIMEOUT: return WOLFSSL_CBIO_ERR_TIMEOUT;
+    case W9XP_CLOSED:  return WOLFSSL_CBIO_ERR_CONN_CLOSE;
+    case W9XP_TIMEOUT: return WOLFSSL_CBIO_ERR_TIMEOUT;
     default:           return WOLFSSL_CBIO_ERR_GENERAL;
     }
 }
 
 static int io_send(WOLFSSL *ssl, char *buf, int sz, void *vctx)
 {
-    w98tls_conn *c = (w98tls_conn *)vctx;
-    int r = w98p_tcp_send(c->sock, buf, sz, c->timeout_ms);
+    w9xtls_conn *c = (w9xtls_conn *)vctx;
+    int r = w9xp_tcp_send(c->sock, buf, sz, c->timeout_ms);
     (void)ssl;
-    c->io_status = r < 0 ? r : W98P_OK;
+    c->io_status = r < 0 ? r : W9XP_OK;
     if (r > 0) return r;
-    if (r == W98P_TIMEOUT) return WOLFSSL_CBIO_ERR_TIMEOUT;
+    if (r == W9XP_TIMEOUT) return WOLFSSL_CBIO_ERR_TIMEOUT;
     return WOLFSSL_CBIO_ERR_CONN_CLOSE;
 }
 
@@ -360,72 +360,72 @@ static int is_ip_literal(const char *h)
     return 1;
 }
 
-static int map_wolf_error(w98tls_conn *c, int werr)
+static int map_wolf_error(w9xtls_conn *c, int werr)
 {
-    if (c->io_status == W98P_TIMEOUT) {
+    if (c->io_status == W9XP_TIMEOUT) {
         set_detail("timed out waiting for the server", NULL);
-        return W98TLS_ERR_TIMEOUT;
+        return W9XTLS_ERR_TIMEOUT;
     }
     switch (werr) {
     case ASN_BEFORE_DATE_E:
     case ASN_AFTER_DATE_E:
         set_detail_wolf("certificate is not valid at the current system "
                         "time; check the clock", werr);
-        return W98TLS_ERR_CLOCK;
+        return W9XTLS_ERR_CLOCK;
     case ASN_NO_SIGNER_E:
     case ASN_SIG_CONFIRM_E:
     case VERIFY_CERT_ERROR:
         set_detail_wolf("certificate chain does not lead to a trusted root",
                         werr);
-        return W98TLS_ERR_VERIFY;
+        return W9XTLS_ERR_VERIFY;
     case DOMAIN_NAME_MISMATCH:
     case IPADDR_MISMATCH:
         set_detail_wolf("certificate does not match the host name", werr);
-        return W98TLS_ERR_VERIFY;
+        return W9XTLS_ERR_VERIFY;
     default:
         set_detail_wolf("TLS handshake", werr);
-        return W98TLS_ERR_HANDSHAKE;
+        return W9XTLS_ERR_HANDSHAKE;
     }
 }
 
-w98tls_conn *w98tls_connect(w98tls_ctx *ctx, const char *host,
+w9xtls_conn *w9xtls_connect(w9xtls_ctx *ctx, const char *host,
                             unsigned short port, int *err)
 {
-    w98tls_conn *c;
+    w9xtls_conn *c;
     unsigned long addr, t0;
     int r, dummy;
 
     if (err == NULL) err = &dummy;
-    *err = W98TLS_OK;
+    *err = W9XTLS_OK;
     g_detail[0] = '\0';
-    if (ctx == NULL || host == NULL || *host == '\0') { *err = W98TLS_ERR_ARG; return NULL; }
-    if (!g_initialised) { *err = W98TLS_ERR_INIT; return NULL; }
+    if (ctx == NULL || host == NULL || *host == '\0') { *err = W9XTLS_ERR_ARG; return NULL; }
+    if (!g_initialised) { *err = W9XTLS_ERR_INIT; return NULL; }
 
-    c = (w98tls_conn *)calloc(1, sizeof(*c));
-    if (c == NULL) { *err = W98TLS_ERR_NOMEM; return NULL; }
-    c->sock = W98P_BAD_SOCK;
+    c = (w9xtls_conn *)calloc(1, sizeof(*c));
+    if (c == NULL) { *err = W9XTLS_ERR_NOMEM; return NULL; }
+    c->sock = W9XP_BAD_SOCK;
     c->timeout_ms = ctx->opt.timeout_ms;
 
-    t0 = w98p_ticks_ms();
-    r = w98p_resolve4(host, &addr);
-    if (r != W98P_OK) {
+    t0 = w9xp_ticks_ms();
+    r = w9xp_resolve4(host, &addr);
+    if (r != W9XP_OK) {
         set_detail("could not resolve", host);
-        *err = W98TLS_ERR_RESOLVE; free(c); return NULL;
+        *err = W9XTLS_ERR_RESOLVE; free(c); return NULL;
     }
-    r = w98p_tcp_connect(addr, port, c->timeout_ms, &c->sock);
-    if (r != W98P_OK) {
+    r = w9xp_tcp_connect(addr, port, c->timeout_ms, &c->sock);
+    if (r != W9XP_OK) {
         char num[40];
-        sprintf(num, "OS error %d", w98p_last_os_error());
-        set_detail(r == W98P_TIMEOUT ? "connect timed out" : "connect failed", num);
-        *err = r == W98P_TIMEOUT ? W98TLS_ERR_TIMEOUT : W98TLS_ERR_CONNECT;
+        sprintf(num, "OS error %d", w9xp_last_os_error());
+        set_detail(r == W9XP_TIMEOUT ? "connect timed out" : "connect failed", num);
+        *err = r == W9XP_TIMEOUT ? W9XTLS_ERR_TIMEOUT : W9XTLS_ERR_CONNECT;
         free(c); return NULL;
     }
 
     c->ssl = wolfSSL_new(ctx->wctx);
     if (c->ssl == NULL) {
         set_detail("wolfSSL_new failed (RNG seeding or memory)", NULL);
-        *err = W98TLS_ERR_NOMEM;
-        w98p_sock_close(c->sock); free(c); return NULL;
+        *err = W9XTLS_ERR_NOMEM;
+        w9xp_sock_close(c->sock); free(c); return NULL;
     }
     wolfSSL_SSLSetIORecv(c->ssl, io_recv);
     wolfSSL_SSLSetIOSend(c->ssl, io_send);
@@ -443,9 +443,9 @@ w98tls_conn *w98tls_connect(w98tls_ctx *ctx, const char *host,
                                 : wolfSSL_check_domain_name(c->ssl, host);
         if (r != WOLFSSL_SUCCESS) {
             set_detail("cannot verify this host name", host);
-            *err = W98TLS_ERR_VERIFY;
+            *err = W9XTLS_ERR_VERIFY;
             wolfSSL_free(c->ssl);
-            w98p_sock_close(c->sock);
+            w9xp_sock_close(c->sock);
             free(c);
             return NULL;
         }
@@ -455,67 +455,67 @@ w98tls_conn *w98tls_connect(w98tls_ctx *ctx, const char *host,
                         WOLFSSL_ALPN_CONTINUE_ON_MISMATCH);
     /* One key share only (X25519): halves key generation time on old CPUs.
      * Servers lacking X25519 answer with HelloRetryRequest. */
-    if (ctx->opt.max_version != W98TLS_TLS12)
+    if (ctx->opt.max_version != W9XTLS_TLS12)
         wolfSSL_UseKeyShare(c->ssl, WOLFSSL_ECC_X25519);
 
     r = wolfSSL_connect(c->ssl);
     if (r != WOLFSSL_SUCCESS) {
         *err = map_wolf_error(c, wolfSSL_get_error(c->ssl, r));
         wolfSSL_free(c->ssl);
-        w98p_sock_close(c->sock);
+        w9xp_sock_close(c->sock);
         free(c);
         return NULL;
     }
-    c->handshake_ms = w98p_ticks_ms() - t0;
+    c->handshake_ms = w9xp_ticks_ms() - t0;
     return c;
 }
 
-int w98tls_read(w98tls_conn *c, void *buf, int len)
+int w9xtls_read(w9xtls_conn *c, void *buf, int len)
 {
     int r, e;
-    if (c == NULL || buf == NULL || len <= 0) return W98TLS_ERR_ARG;
+    if (c == NULL || buf == NULL || len <= 0) return W9XTLS_ERR_ARG;
     r = wolfSSL_read(c->ssl, buf, len);
     if (r > 0) return r;
     e = wolfSSL_get_error(c->ssl, r);
     if (e == WOLFSSL_ERROR_ZERO_RETURN || e == ZERO_RETURN) return 0;
-    if (c->io_status == W98P_CLOSED || e == SOCKET_PEER_CLOSED_E) {
+    if (c->io_status == W9XP_CLOSED || e == SOCKET_PEER_CLOSED_E) {
         /* TCP closed without close_notify: common with HTTP servers. The
          * caller's framing (Content-Length / chunked) detects truncation. */
         set_detail("peer closed without TLS close_notify", NULL);
         return 0;
     }
-    if (c->io_status == W98P_TIMEOUT) { set_detail("read timed out", NULL); return W98TLS_ERR_TIMEOUT; }
+    if (c->io_status == W9XP_TIMEOUT) { set_detail("read timed out", NULL); return W9XTLS_ERR_TIMEOUT; }
     set_detail_wolf("TLS read", e);
-    return W98TLS_ERR_IO;
+    return W9XTLS_ERR_IO;
 }
 
-int w98tls_write(w98tls_conn *c, const void *buf, int len)
+int w9xtls_write(w9xtls_conn *c, const void *buf, int len)
 {
     int r, e;
-    if (c == NULL || buf == NULL || len < 0) return W98TLS_ERR_ARG;
+    if (c == NULL || buf == NULL || len < 0) return W9XTLS_ERR_ARG;
     if (len == 0) return 0;
     r = wolfSSL_write(c->ssl, buf, len);
     if (r > 0) return r;
     e = wolfSSL_get_error(c->ssl, r);
-    if (c->io_status == W98P_TIMEOUT) { set_detail("write timed out", NULL); return W98TLS_ERR_TIMEOUT; }
-    if (c->io_status == W98P_CLOSED) return W98TLS_ERR_CLOSED;
+    if (c->io_status == W9XP_TIMEOUT) { set_detail("write timed out", NULL); return W9XTLS_ERR_TIMEOUT; }
+    if (c->io_status == W9XP_CLOSED) return W9XTLS_ERR_CLOSED;
     set_detail_wolf("TLS write", e);
-    return W98TLS_ERR_IO;
+    return W9XTLS_ERR_IO;
 }
 
-int w98tls_write_all(w98tls_conn *c, const void *buf, int len)
+int w9xtls_write_all(w9xtls_conn *c, const void *buf, int len)
 {
     const char *p = (const char *)buf;
     int done = 0;
     while (done < len) {
-        int r = w98tls_write(c, p + done, len - done);
+        int r = w9xtls_write(c, p + done, len - done);
         if (r < 0) return r;
         done += r;
     }
     return done;
 }
 
-void w98tls_close(w98tls_conn *c)
+void w9xtls_close(w9xtls_conn *c)
 {
     if (c == NULL) return;
     if (c->ssl) {
@@ -525,22 +525,22 @@ void w98tls_close(w98tls_conn *c)
         c->timeout_ms = saved;
         wolfSSL_free(c->ssl);
     }
-    w98p_sock_close(c->sock);
+    w9xp_sock_close(c->sock);
     free(c);
 }
 
-const char *w98tls_conn_version(w98tls_conn *c)
+const char *w9xtls_conn_version(w9xtls_conn *c)
 {
     return c ? wolfSSL_get_version(c->ssl) : "";
 }
 
-const char *w98tls_conn_cipher(w98tls_conn *c)
+const char *w9xtls_conn_cipher(w9xtls_conn *c)
 {
     const char *n = c ? wolfSSL_get_cipher_name(c->ssl) : NULL;
     return n ? n : "";
 }
 
-unsigned long w98tls_conn_handshake_ms(w98tls_conn *c)
+unsigned long w9xtls_conn_handshake_ms(w9xtls_conn *c)
 {
     return c ? c->handshake_ms : 0;
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Exercise w98_sntp.c against a fake local SNTP server."""
+"""Exercise w9x_sntp.c against a fake local SNTP server."""
 import socket
 import struct
 import subprocess

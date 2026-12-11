@@ -1,5 +1,5 @@
 /*
- * w98_entropy.c -- hash-based entropy pool.
+ * w9x_entropy.c -- hash-based entropy pool.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Design (deliberately simple and auditable):
@@ -11,13 +11,13 @@
  */
 #include <stdio.h>
 #include <string.h>
-#include "w98_entropy.h"
-#include "w98_sha256.h"
-#include "w98_platform.h"
+#include "w9x_entropy.h"
+#include "w9x_sha256.h"
+#include "w9x_platform.h"
 
 #define CREDIT_CAP 4096u
 
-static unsigned char g_state[W98_SHA256_LEN];
+static unsigned char g_state[W9X_SHA256_LEN];
 static unsigned long g_counter;
 static unsigned      g_credit;
 static unsigned long g_last_event_tick;
@@ -29,7 +29,7 @@ static void put_u32(unsigned char *p, unsigned long v)
     p[2] = (unsigned char)(v >> 8);  p[3] = (unsigned char)v;
 }
 
-void w98_entropy_reset(void)
+void w9x_entropy_reset(void)
 {
     memset(g_state, 0, sizeof(g_state));
     g_counter = 0;
@@ -38,21 +38,21 @@ void w98_entropy_reset(void)
     g_event_accum = 0;
 }
 
-void w98_entropy_add(const void *data, size_t len, unsigned bits)
+void w9x_entropy_add(const void *data, size_t len, unsigned bits)
 {
-    w98_sha256_ctx c;
+    w9x_sha256_ctx c;
     unsigned char hdr[9];
 
     hdr[0] = 'A';
     put_u32(hdr + 1, g_counter);
     put_u32(hdr + 5, (unsigned long)len);
-    w98_sha256_init(&c);
-    w98_sha256_update(&c, hdr, 1);
-    w98_sha256_update(&c, g_state, sizeof(g_state));
-    w98_sha256_update(&c, hdr + 1, 8);
+    w9x_sha256_init(&c);
+    w9x_sha256_update(&c, hdr, 1);
+    w9x_sha256_update(&c, g_state, sizeof(g_state));
+    w9x_sha256_update(&c, hdr + 1, 8);
     if (len > 0 && data != NULL)
-        w98_sha256_update(&c, data, len);
-    w98_sha256_final(&c, g_state);
+        w9x_sha256_update(&c, data, len);
+    w9x_sha256_final(&c, g_state);
     g_counter++;
 
     /* Never credit more than the input could possibly hold. */
@@ -62,32 +62,32 @@ void w98_entropy_add(const void *data, size_t len, unsigned bits)
     if (g_credit > CREDIT_CAP) g_credit = CREDIT_CAP;
 }
 
-unsigned w98_entropy_bits(void)
+unsigned w9x_entropy_bits(void)
 {
     return g_credit;
 }
 
-unsigned w98_entropy_gather(void)
+unsigned w9x_entropy_gather(void)
 {
     int round;
 
     /* Uncredited context first: cheap and harmless. */
     {
         unsigned long t[3];
-        t[0] = w98p_ticks_ms();
-        t[1] = (unsigned long)w98p_unix_time();
-        t[2] = w98p_hires_counter();
-        w98_entropy_add(t, sizeof(t), 0);
+        t[0] = w9xp_ticks_ms();
+        t[1] = (unsigned long)w9xp_unix_time();
+        t[2] = w9xp_hires_counter();
+        w9x_entropy_add(t, sizeof(t), 0);
     }
 
-    w98p_entropy_os();
-    w98p_entropy_system();
+    w9xp_entropy_os();
+    w9xp_entropy_system();
 
     /* Timer jitter is the fallback that always exists; keep sampling until
      * the pool is credited or we give up (e.g. a perfectly regular emulator
      * clock that yields no credit at all). */
-    for (round = 0; round < 8 && g_credit < 2 * W98_ENTROPY_MIN_BITS; round++)
-        w98p_entropy_jitter(512);
+    for (round = 0; round < 8 && g_credit < 2 * W9X_ENTROPY_MIN_BITS; round++)
+        w9xp_entropy_jitter(512);
 
     return g_credit;
 }
@@ -95,20 +95,20 @@ unsigned w98_entropy_gather(void)
 /* Produce output from the current state regardless of credit. */
 static void extract_raw(unsigned char *out, size_t len)
 {
-    unsigned char hdr[9], block[W98_SHA256_LEN];
+    unsigned char hdr[9], block[W9X_SHA256_LEN];
     unsigned long i = 0;
-    w98_sha256_ctx c;
+    w9x_sha256_ctx c;
 
     while (len > 0) {
         size_t n = len < sizeof(block) ? len : sizeof(block);
         hdr[0] = 'O';
         put_u32(hdr + 1, g_counter);
         put_u32(hdr + 5, i++);
-        w98_sha256_init(&c);
-        w98_sha256_update(&c, hdr, 1);
-        w98_sha256_update(&c, g_state, sizeof(g_state));
-        w98_sha256_update(&c, hdr + 1, 8);
-        w98_sha256_final(&c, block);
+        w9x_sha256_init(&c);
+        w9x_sha256_update(&c, hdr, 1);
+        w9x_sha256_update(&c, g_state, sizeof(g_state));
+        w9x_sha256_update(&c, hdr + 1, 8);
+        w9x_sha256_final(&c, block);
         memcpy(out, block, n);
         out += n; len -= n;
     }
@@ -116,20 +116,20 @@ static void extract_raw(unsigned char *out, size_t len)
     /* Ratchet: earlier outputs cannot be recomputed from the new state. */
     hdr[0] = 'R';
     put_u32(hdr + 1, g_counter);
-    w98_sha256_init(&c);
-    w98_sha256_update(&c, hdr, 1);
-    w98_sha256_update(&c, g_state, sizeof(g_state));
-    w98_sha256_update(&c, hdr + 1, 4);
-    w98_sha256_final(&c, g_state);
+    w9x_sha256_init(&c);
+    w9x_sha256_update(&c, hdr, 1);
+    w9x_sha256_update(&c, g_state, sizeof(g_state));
+    w9x_sha256_update(&c, hdr + 1, 4);
+    w9x_sha256_final(&c, g_state);
     g_counter++;
     memset(block, 0, sizeof(block));
 }
 
-int w98_entropy_extract(unsigned char *out, size_t len)
+int w9x_entropy_extract(unsigned char *out, size_t len)
 {
-    if (g_credit < W98_ENTROPY_MIN_BITS)
-        w98_entropy_gather();
-    if (g_credit < W98_ENTROPY_MIN_BITS)
+    if (g_credit < W9X_ENTROPY_MIN_BITS)
+        w9x_entropy_gather();
+    if (g_credit < W9X_ENTROPY_MIN_BITS)
         return -1;
     extract_raw(out, len);
     return 0;
@@ -137,7 +137,7 @@ int w98_entropy_extract(unsigned char *out, size_t len)
 
 static int write_seed(const char *path)
 {
-    unsigned char buf[W98_SEEDFILE_LEN];
+    unsigned char buf[W9X_SEEDFILE_LEN];
     FILE *f;
     int ok;
 
@@ -150,17 +150,17 @@ static int write_seed(const char *path)
     return ok ? 0 : -1;
 }
 
-int w98_entropy_save_seedfile(const char *path)
+int w9x_entropy_save_seedfile(const char *path)
 {
     if (path == NULL) return -1;
     /* Only persist a pool that has actually been filled. */
-    if (g_credit < W98_ENTROPY_MIN_BITS) return -1;
+    if (g_credit < W9X_ENTROPY_MIN_BITS) return -1;
     return write_seed(path);
 }
 
-int w98_entropy_load_seedfile(const char *path)
+int w9x_entropy_load_seedfile(const char *path)
 {
-    unsigned char buf[W98_SEEDFILE_LEN + 1];
+    unsigned char buf[W9X_SEEDFILE_LEN + 1];
     size_t n;
     FILE *f;
 
@@ -172,38 +172,38 @@ int w98_entropy_load_seedfile(const char *path)
 
     /* Mix whatever is there, but only credit a well-formed file, and never
      * more than half its size. */
-    w98_entropy_add(buf, n, n == W98_SEEDFILE_LEN ? 128u : 0u);
+    w9x_entropy_add(buf, n, n == W9X_SEEDFILE_LEN ? 128u : 0u);
     memset(buf, 0, sizeof(buf));
 
     /* Replace the file immediately (with output derived from the new pool
      * state) so a crash before shutdown can never make two runs start from
      * the same seed. */
     write_seed(path);
-    return n == W98_SEEDFILE_LEN ? 0 : -1;
+    return n == W9X_SEEDFILE_LEN ? 0 : -1;
 }
 
-void w98_entropy_add_event(unsigned long a, unsigned long b, unsigned long c)
+void w9x_entropy_add_event(unsigned long a, unsigned long b, unsigned long c)
 {
     unsigned long rec[5];
-    unsigned long now = w98p_hires_counter();
+    unsigned long now = w9xp_hires_counter();
     unsigned bits = 0;
 
     rec[0] = a; rec[1] = b; rec[2] = c;
-    rec[3] = now; rec[4] = w98p_ticks_ms();
+    rec[3] = now; rec[4] = w9xp_ticks_ms();
 
     if (now != g_last_event_tick) {
         g_event_accum++;
         if (g_event_accum >= 8) { bits = 1; g_event_accum = 0; }
     }
     g_last_event_tick = now;
-    w98_entropy_add(rec, sizeof(rec), bits);
+    w9x_entropy_add(rec, sizeof(rec), bits);
 }
 
 /* ---- wolfSSL hook -------------------------------------------------------
  * Named in config/user_settings.h as CUSTOM_RAND_GENERATE_SEED. wolfSSL calls
  * it whenever its Hash-DRBG needs (re)seeding. Returning non-zero makes
  * wolfSSL fail closed rather than run on a weak seed. */
-int w98tls_rng_seed(unsigned char *output, unsigned int sz)
+int w9xtls_rng_seed(unsigned char *output, unsigned int sz)
 {
-    return w98_entropy_extract(output, (size_t)sz) == 0 ? 0 : -1;
+    return w9x_entropy_extract(output, (size_t)sz) == 0 ? 0 : -1;
 }

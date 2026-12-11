@@ -1,9 +1,9 @@
 /*
- * w98_sha256.c -- FIPS 180-4 SHA-256, portable C89.
+ * w9x_sha256.c -- FIPS 180-4 SHA-256, portable C89.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include <string.h>
-#include "w98_sha256.h"
+#include "w9x_sha256.h"
 
 #define M32(x)      ((x) & 0xFFFFFFFFUL)
 #define ROR(x, n)   M32(((x) >> (n)) | ((x) << (32 - (n))))
@@ -14,7 +14,7 @@
 #define s0(x)       (ROR(x, 7) ^ ROR(x, 18) ^ (M32(x) >> 3))
 #define s1(x)       (ROR(x, 17) ^ ROR(x, 19) ^ (M32(x) >> 10))
 
-static const w98_u32 K[64] = {
+static const w9x_u32 K[64] = {
     0x428a2f98UL,0x71374491UL,0xb5c0fbcfUL,0xe9b5dba5UL,0x3956c25bUL,0x59f111f1UL,0x923f82a4UL,0xab1c5ed5UL,
     0xd807aa98UL,0x12835b01UL,0x243185beUL,0x550c7dc3UL,0x72be5d74UL,0x80deb1feUL,0x9bdc06a7UL,0xc19bf174UL,
     0xe49b69c1UL,0xefbe4786UL,0x0fc19dc6UL,0x240ca1ccUL,0x2de92c6fUL,0x4a7484aaUL,0x5cb0a9dcUL,0x76f988daUL,
@@ -25,14 +25,14 @@ static const w98_u32 K[64] = {
     0x748f82eeUL,0x78a5636fUL,0x84c87814UL,0x8cc70208UL,0x90befffaUL,0xa4506cebUL,0xbef9a3f7UL,0xc67178f2UL
 };
 
-static void compress(w98_sha256_ctx *c, const unsigned char *p)
+static void compress(w9x_sha256_ctx *c, const unsigned char *p)
 {
-    w98_u32 w[64], a, b, cc, d, e, f, g, h, t1, t2;
+    w9x_u32 w[64], a, b, cc, d, e, f, g, h, t1, t2;
     int i;
 
     for (i = 0; i < 16; i++) {
-        w[i] = ((w98_u32)p[4*i] << 24) | ((w98_u32)p[4*i+1] << 16) |
-               ((w98_u32)p[4*i+2] << 8) | (w98_u32)p[4*i+3];
+        w[i] = ((w9x_u32)p[4*i] << 24) | ((w9x_u32)p[4*i+1] << 16) |
+               ((w9x_u32)p[4*i+2] << 8) | (w9x_u32)p[4*i+3];
     }
     for (i = 16; i < 64; i++)
         w[i] = M32(s1(w[i-2]) + w[i-7] + s0(w[i-15]) + w[i-16]);
@@ -51,7 +51,7 @@ static void compress(w98_sha256_ctx *c, const unsigned char *p)
     c->h[6] = M32(c->h[6] + g); c->h[7] = M32(c->h[7] + h);
 }
 
-void w98_sha256_init(w98_sha256_ctx *c)
+void w9x_sha256_init(w9x_sha256_ctx *c)
 {
     c->h[0] = 0x6a09e667UL; c->h[1] = 0xbb67ae85UL;
     c->h[2] = 0x3c6ef372UL; c->h[3] = 0xa54ff53aUL;
@@ -61,12 +61,12 @@ void w98_sha256_init(w98_sha256_ctx *c)
     c->used = 0;
 }
 
-void w98_sha256_update(w98_sha256_ctx *c, const void *data, size_t len)
+void w9x_sha256_update(w9x_sha256_ctx *c, const void *data, size_t len)
 {
     const unsigned char *p = (const unsigned char *)data;
-    w98_u32 old = c->len_lo;
+    w9x_u32 old = c->len_lo;
 
-    c->len_lo = M32(c->len_lo + (w98_u32)len);
+    c->len_lo = M32(c->len_lo + (w9x_u32)len);
     if (c->len_lo < old) c->len_hi = M32(c->len_hi + 1);
 
     while (len > 0) {
@@ -78,10 +78,10 @@ void w98_sha256_update(w98_sha256_ctx *c, const void *data, size_t len)
     }
 }
 
-void w98_sha256_final(w98_sha256_ctx *c, unsigned char out[W98_SHA256_LEN])
+void w9x_sha256_final(w9x_sha256_ctx *c, unsigned char out[W9X_SHA256_LEN])
 {
-    w98_u32 bits_hi = M32((c->len_hi << 3) | (c->len_lo >> 29));
-    w98_u32 bits_lo = M32(c->len_lo << 3);
+    w9x_u32 bits_hi = M32((c->len_hi << 3) | (c->len_lo >> 29));
+    w9x_u32 bits_lo = M32(c->len_lo << 3);
     int i;
 
     c->buf[c->used++] = 0x80;
@@ -105,10 +105,10 @@ void w98_sha256_final(w98_sha256_ctx *c, unsigned char out[W98_SHA256_LEN])
     memset(c, 0, sizeof(*c));
 }
 
-void w98_sha256(const void *data, size_t len, unsigned char out[W98_SHA256_LEN])
+void w9x_sha256(const void *data, size_t len, unsigned char out[W9X_SHA256_LEN])
 {
-    w98_sha256_ctx c;
-    w98_sha256_init(&c);
-    w98_sha256_update(&c, data, len);
-    w98_sha256_final(&c, out);
+    w9x_sha256_ctx c;
+    w9x_sha256_init(&c);
+    w9x_sha256_update(&c, data, len);
+    w9x_sha256_final(&c, out);
 }

@@ -4,11 +4,12 @@
  *
  * Rules for this file:
  *   - ANSI ("A") APIs only. Most "W" APIs are stubs on Windows 9x.
- *   - Only functions present in the Windows 98 SE versions of KERNEL32,
+ *   - Only functions present in the Windows 95 (with Winsock 2), 98 and ME
+ *     versions of KERNEL32,
  *     USER32, ADVAPI32 and WS2_32. Anything newer is loaded with
  *     GetProcAddress and treated as optional.
  *   - No getaddrinfo/inet_pton/WSAPoll (XP+).
- * scripts/check_win98_imports.py enforces most of this on the built .exe.
+ * scripts/check_win9x_imports.py enforces most of this on the built .exe.
  */
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -18,8 +19,8 @@
 #include <string.h>
 #include <time.h>
 
-#include "w98_platform.h"
-#include "w98_entropy.h"
+#include "w9x_platform.h"
+#include "w9x_entropy.h"
 
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 0x0001
@@ -31,45 +32,45 @@
 
 static int g_wsa_started;
 
-int w98p_net_init(void)
+int w9xp_net_init(void)
 {
     WSADATA wsa;
-    if (g_wsa_started) return W98P_OK;
+    if (g_wsa_started) return W9XP_OK;
     /* Winsock 2.2 ships with Windows 98; Windows 95 needs the WS2 update. */
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
         if (WSAStartup(MAKEWORD(1, 1), &wsa) != 0)
-            return W98P_ERR;
+            return W9XP_ERR;
     }
     g_wsa_started = 1;
-    return W98P_OK;
+    return W9XP_OK;
 }
 
-void w98p_net_cleanup(void)
+void w9xp_net_cleanup(void)
 {
     if (g_wsa_started) { WSACleanup(); g_wsa_started = 0; }
 }
 
-int w98p_last_os_error(void)
+int w9xp_last_os_error(void)
 {
     return WSAGetLastError();
 }
 
-int w98p_resolve4(const char *host, unsigned long *addr_be)
+int w9xp_resolve4(const char *host, unsigned long *addr_be)
 {
     unsigned long a;
     struct hostent *he;
 
-    if (host == NULL || addr_be == NULL) return W98P_ERR;
+    if (host == NULL || addr_be == NULL) return W9XP_ERR;
     a = inet_addr(host);
-    if (a != INADDR_NONE) { *addr_be = a; return W98P_OK; }
+    if (a != INADDR_NONE) { *addr_be = a; return W9XP_OK; }
 
     he = gethostbyname(host);          /* blocking; fine for our use      */
     if (he == NULL || he->h_addrtype != AF_INET || he->h_length != 4 ||
         he->h_addr_list == NULL || he->h_addr_list[0] == NULL)
-        return W98P_RESOLVE;
+        return W9XP_RESOLVE;
     memcpy(&a, he->h_addr_list[0], 4);
     *addr_be = a;
-    return W98P_OK;
+    return W9XP_OK;
 }
 
 static int wait_sock(SOCKET s, int for_write, unsigned long timeout_ms)
@@ -84,23 +85,23 @@ static int wait_sock(SOCKET s, int for_write, unsigned long timeout_ms)
     tv.tv_usec = (long)((timeout_ms % 1000) * 1000);
     r = select(0, for_write ? NULL : &fds, for_write ? &fds : NULL, &efds,
                timeout_ms ? &tv : NULL);
-    if (r == 0) return W98P_TIMEOUT;
-    if (r == SOCKET_ERROR) return W98P_ERR;
-    if (FD_ISSET(s, &efds)) return W98P_ERR;  /* connect failure on Win32 */
-    return W98P_OK;
+    if (r == 0) return W9XP_TIMEOUT;
+    if (r == SOCKET_ERROR) return W9XP_ERR;
+    if (FD_ISSET(s, &efds)) return W9XP_ERR;  /* connect failure on Win32 */
+    return W9XP_OK;
 }
 
-int w98p_tcp_connect(unsigned long addr_be, unsigned short port,
-                     unsigned long timeout_ms, w98p_sock *out)
+int w9xp_tcp_connect(unsigned long addr_be, unsigned short port,
+                     unsigned long timeout_ms, w9xp_sock *out)
 {
     SOCKET s;
     struct sockaddr_in sa;
     u_long nb = 1;
     int r, one = 1;
 
-    *out = W98P_BAD_SOCK;
+    *out = W9XP_BAD_SOCK;
     s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == INVALID_SOCKET) return W98P_ERR;
+    if (s == INVALID_SOCKET) return W9XP_ERR;
 
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
@@ -113,66 +114,66 @@ int w98p_tcp_connect(unsigned long addr_be, unsigned short port,
         int e = WSAGetLastError();
         if (e != WSAEWOULDBLOCK && e != WSAEINPROGRESS) {
             closesocket(s);
-            return W98P_ERR;
+            return W9XP_ERR;
         }
         r = wait_sock(s, 1, timeout_ms);
-        if (r != W98P_OK) { closesocket(s); return r; }
+        if (r != W9XP_OK) { closesocket(s); return r; }
         {
             int soerr = 0, len = sizeof(soerr);
             if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&soerr, &len) != 0
                 || soerr != 0) {
                 closesocket(s);
-                return W98P_ERR;
+                return W9XP_ERR;
             }
         }
     }
     nb = 0;
     ioctlsocket(s, FIONBIO, &nb);
     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof(one));
-    *out = (w98p_sock)s;
-    return W98P_OK;
+    *out = (w9xp_sock)s;
+    return W9XP_OK;
 }
 
-int w98p_tcp_send(w98p_sock sk, const void *buf, int len,
+int w9xp_tcp_send(w9xp_sock sk, const void *buf, int len,
                   unsigned long timeout_ms)
 {
     SOCKET s = (SOCKET)sk;
     int r = wait_sock(s, 1, timeout_ms);
-    if (r != W98P_OK) return r;
+    if (r != W9XP_OK) return r;
     r = send(s, (const char *)buf, len, 0);
-    if (r == SOCKET_ERROR) return W98P_ERR;
+    if (r == SOCKET_ERROR) return W9XP_ERR;
     return r;
 }
 
-int w98p_tcp_recv(w98p_sock sk, void *buf, int len, unsigned long timeout_ms)
+int w9xp_tcp_recv(w9xp_sock sk, void *buf, int len, unsigned long timeout_ms)
 {
     SOCKET s = (SOCKET)sk;
     int r = wait_sock(s, 0, timeout_ms);
-    if (r != W98P_OK) return r;
+    if (r != W9XP_OK) return r;
     r = recv(s, (char *)buf, len, 0);
-    if (r == 0) return W98P_CLOSED;
+    if (r == 0) return W9XP_CLOSED;
     if (r == SOCKET_ERROR) {
         int e = WSAGetLastError();
-        if (e == WSAECONNRESET || e == WSAECONNABORTED) return W98P_CLOSED;
-        return W98P_ERR;
+        if (e == WSAECONNRESET || e == WSAECONNABORTED) return W9XP_CLOSED;
+        return W9XP_ERR;
     }
     return r;
 }
 
-void w98p_sock_close(w98p_sock sk)
+void w9xp_sock_close(w9xp_sock sk)
 {
-    if (sk != W98P_BAD_SOCK) closesocket((SOCKET)sk);
+    if (sk != W9XP_BAD_SOCK) closesocket((SOCKET)sk);
 }
 
-int w98p_udp_open(w98p_sock *out)
+int w9xp_udp_open(w9xp_sock *out)
 {
     SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s == INVALID_SOCKET) { *out = W98P_BAD_SOCK; return W98P_ERR; }
-    *out = (w98p_sock)s;
-    return W98P_OK;
+    if (s == INVALID_SOCKET) { *out = W9XP_BAD_SOCK; return W9XP_ERR; }
+    *out = (w9xp_sock)s;
+    return W9XP_OK;
 }
 
-int w98p_udp_sendto(w98p_sock sk, unsigned long addr_be, unsigned short port,
+int w9xp_udp_sendto(w9xp_sock sk, unsigned long addr_be, unsigned short port,
                     const void *buf, int len)
 {
     struct sockaddr_in sa;
@@ -183,27 +184,27 @@ int w98p_udp_sendto(w98p_sock sk, unsigned long addr_be, unsigned short port,
     sa.sin_addr.s_addr = addr_be;
     r = sendto((SOCKET)sk, (const char *)buf, len, 0,
                (struct sockaddr *)&sa, sizeof(sa));
-    return r == SOCKET_ERROR ? W98P_ERR : r;
+    return r == SOCKET_ERROR ? W9XP_ERR : r;
 }
 
-int w98p_udp_recv(w98p_sock sk, void *buf, int len, unsigned long timeout_ms)
+int w9xp_udp_recv(w9xp_sock sk, void *buf, int len, unsigned long timeout_ms)
 {
     int r = wait_sock((SOCKET)sk, 0, timeout_ms);
-    if (r != W98P_OK) return r;
+    if (r != W9XP_OK) return r;
     r = recv((SOCKET)sk, (char *)buf, len, 0);
-    return r == SOCKET_ERROR ? W98P_ERR : r;
+    return r == SOCKET_ERROR ? W9XP_ERR : r;
 }
 
 /* ---------------------------------------------------------------------- */
 /* Clocks                                                                 */
 /* ---------------------------------------------------------------------- */
 
-unsigned long w98p_ticks_ms(void)
+unsigned long w9xp_ticks_ms(void)
 {
     return (unsigned long)GetTickCount();
 }
 
-long w98p_unix_time(void)
+long w9xp_unix_time(void)
 {
     return (long)time(NULL);
 }
@@ -213,26 +214,71 @@ unsigned int LowResTimer(void)
     return (unsigned int)(GetTickCount() / 1000UL);
 }
 
-/* RDTSC exists on Pentium and later. Windows 98 runs on a 486, where RDTSC
- * is an illegal instruction, so only use it when the OS says it is there.
- * IsProcessorFeaturePresent is looked up dynamically: its absence simply
- * means we fall back to QueryPerformanceCounter. */
-typedef BOOL (WINAPI *pfn_ipfp)(DWORD);
-#ifndef PF_RDTSC_INSTRUCTION_AVAILABLE
-#define PF_RDTSC_INSTRUCTION_AVAILABLE 8
-#endif
-
+/* RDTSC exists on Pentium and later, but Windows 9x also runs on a 486,
+ * where RDTSC is an illegal instruction. Ask the CPU directly: first check
+ * that CPUID exists (the EFLAGS.ID bit, bit 21, can be toggled), then test
+ * CPUID leaf 1, EDX bit 4 (TSC). This works on every 9x release; the OS
+ * helper IsProcessorFeaturePresent is not available on Windows 95. Without
+ * a TSC we fall back to QueryPerformanceCounter. */
 static int g_tsc_checked, g_have_tsc, g_have_qpc;
 
-static unsigned long read_tsc_low(void);
+#define EFLAGS_ID 0x00200000UL
+#define CPUID_EDX_TSC 0x00000010UL
 
 #if defined(__WATCOMC__)
-unsigned long w98_rdtsc_wat(void);
-#pragma aux w98_rdtsc_wat = \
-    0x0f 0x31               /* rdtsc */ \
+/* Returns the EFLAGS bits that changed when bit 21 was flipped. */
+unsigned long w9x_eflags_toggle(void);
+#pragma aux w9x_eflags_toggle =   \
+    "pushfd"                      \
+    "pop  eax"                    \
+    "mov  ecx, eax"               \
+    "xor  eax, 200000h"           \
+    "push eax"                    \
+    "popfd"                       \
+    "pushfd"                      \
+    "pop  eax"                    \
+    "push ecx"                    \
+    "popfd"                       \
+    "xor  eax, ecx"               \
+    value [eax] modify [ecx];
+unsigned long w9x_cpuid1_edx(void);
+#pragma aux w9x_cpuid1_edx =      \
+    "mov  eax, 1"                 \
+    0x0f 0xa2                     \
+    value [edx] modify [eax ebx ecx];
+unsigned long w9x_rdtsc_wat(void);
+#pragma aux w9x_rdtsc_wat =       \
+    0x0f 0x31                     \
     value [eax] modify [edx];
-static unsigned long read_tsc_low(void) { return w98_rdtsc_wat(); }
-#elif defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
+static unsigned long eflags_toggle(void) { return w9x_eflags_toggle(); }
+static unsigned long cpuid1_edx(void)    { return w9x_cpuid1_edx(); }
+static unsigned long read_tsc_low(void)  { return w9x_rdtsc_wat(); }
+
+#elif defined(__GNUC__) && defined(__i386__)
+static unsigned long eflags_toggle(void)
+{
+    unsigned long a, b;
+    __asm__ __volatile__(
+        "pushfl\n\t"
+        "popl  %0\n\t"
+        "movl  %0, %1\n\t"
+        "xorl  $0x200000, %0\n\t"
+        "pushl %0\n\t"
+        "popfl\n\t"
+        "pushfl\n\t"
+        "popl  %0\n\t"
+        "pushl %1\n\t"
+        "popfl\n\t"
+        : "=&r"(a), "=&r"(b) : : "cc");
+    return a ^ b;
+}
+static unsigned long cpuid1_edx(void)
+{
+    unsigned int a = 1, b, c, d;
+    __asm__ __volatile__("cpuid" : "+a"(a), "=b"(b), "=c"(c), "=d"(d));
+    (void)b; (void)c;
+    return (unsigned long)d;
+}
 static unsigned long read_tsc_low(void)
 {
     unsigned int lo, hi;
@@ -240,7 +286,40 @@ static unsigned long read_tsc_low(void)
     (void)hi;
     return (unsigned long)lo;
 }
+
 #elif defined(_MSC_VER) && defined(_M_IX86)
+static unsigned long eflags_toggle(void)
+{
+    unsigned long r;
+    __asm {
+        pushfd
+        pop  eax
+        mov  ecx, eax
+        xor  eax, 200000h
+        push eax
+        popfd
+        pushfd
+        pop  eax
+        push ecx
+        popfd
+        xor  eax, ecx
+        mov  r, eax
+    }
+    return r;
+}
+static unsigned long cpuid1_edx(void)
+{
+    unsigned long r;
+    __asm {
+        push ebx
+        mov  eax, 1
+        _emit 0x0F
+        _emit 0xA2
+        mov  r, edx
+        pop  ebx
+    }
+    return r;
+}
 static unsigned long read_tsc_low(void)
 {
     unsigned long lo;
@@ -251,32 +330,26 @@ static unsigned long read_tsc_low(void)
     }
     return lo;
 }
+
 #else
-#define W98_NO_TSC 1
+#define W9X_NO_TSC 1
 static unsigned long read_tsc_low(void) { return 0; }
 #endif
 
 static void check_counters(void)
 {
     LARGE_INTEGER f;
-    HMODULE k32;
-    pfn_ipfp ipfp;
 
     if (g_tsc_checked) return;
     g_tsc_checked = 1;
     g_have_qpc = QueryPerformanceFrequency(&f) && f.QuadPart != 0;
-#ifndef W98_NO_TSC
-    k32 = GetModuleHandleA("KERNEL32.DLL");
-    ipfp = k32 ? (pfn_ipfp)GetProcAddress(k32, "IsProcessorFeaturePresent")
-               : NULL;
-    if (ipfp != NULL && ipfp(PF_RDTSC_INSTRUCTION_AVAILABLE))
+#ifndef W9X_NO_TSC
+    if ((eflags_toggle() & EFLAGS_ID) != 0 && (cpuid1_edx() & CPUID_EDX_TSC) != 0)
         g_have_tsc = 1;
-#else
-    (void)k32; (void)ipfp;
 #endif
 }
 
-unsigned long w98p_hires_counter(void)
+unsigned long w9xp_hires_counter(void)
 {
     check_counters();
     if (g_have_tsc) return read_tsc_low();
@@ -307,7 +380,7 @@ typedef BOOL (WINAPI *pfn_rel)(ULONG_PTR, DWORD);
  * generator's quality on 9x is not something we bet on alone: it is
  * credited, and still mixed with everything else. Loaded dynamically so the
  * .exe has no hard ADVAPI32 crypto imports. */
-unsigned w98p_entropy_os(void)
+unsigned w9xp_entropy_os(void)
 {
     HMODULE adv;
     pfn_acq acq; pfn_gen gen; pfn_rel rel;
@@ -323,7 +396,7 @@ unsigned w98p_entropy_os(void)
     if (acq && gen && rel &&
         acq(&prov, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) {
         if (gen(prov, sizeof(buf), buf)) {
-            w98_entropy_add(buf, sizeof(buf), 192);
+            w9x_entropy_add(buf, sizeof(buf), 192);
             credited = 192;
         }
         rel(prov, 0);
@@ -334,7 +407,7 @@ unsigned w98p_entropy_os(void)
 }
 
 /* System state: individually weak, collectively useful. Credited lightly. */
-unsigned w98p_entropy_system(void)
+unsigned w9xp_entropy_system(void)
 {
     struct {
         DWORD pid, tid, tick;
@@ -364,7 +437,7 @@ unsigned w98p_entropy_system(void)
     s.msgtime = (DWORD)GetMessageTime();
     s.stack_addr = (void *)&s;
 
-    w98_entropy_add(&s, sizeof(s), 16);
+    w9x_entropy_add(&s, sizeof(s), 16);
     return 16;
 }
 
@@ -373,20 +446,20 @@ unsigned w98p_entropy_system(void)
  * differs from the previous delta AND from the one before (a basic health
  * test that gives a perfectly regular emulated clock zero credit). Credit
  * is 1 bit per 4 good samples -- deliberately pessimistic. */
-unsigned w98p_entropy_jitter(unsigned samples)
+unsigned w9xp_entropy_jitter(unsigned samples)
 {
     unsigned char batch[64];
     unsigned i, nb = 0, good = 0, credited = 0;
     unsigned long prev = 0, d1 = 0, d2 = 0;
     volatile unsigned long sink = 0;
 
-    prev = w98p_hires_counter();
+    prev = w9xp_hires_counter();
     for (i = 0; i < samples; i++) {
         unsigned long now, d;
         unsigned j, spin = 16 + (unsigned)(prev & 15);
         for (j = 0; j < spin; j++) sink = sink * 31 + j;
         if ((i & 63) == 0) Sleep(0);   /* invite scheduler/interrupt noise */
-        now = w98p_hires_counter();
+        now = w9xp_hires_counter();
         d = now - prev;
         prev = now;
         if (d != d1 && d != d2) good++;
@@ -394,14 +467,14 @@ unsigned w98p_entropy_jitter(unsigned samples)
         batch[nb++] = (unsigned char)(d ^ (d >> 8));
         if (nb == sizeof(batch)) {
             unsigned bits = good / 4;
-            w98_entropy_add(batch, nb, bits);
+            w9x_entropy_add(batch, nb, bits);
             credited += bits;
             nb = 0; good = 0;
         }
     }
     if (nb) {
         unsigned bits = good / 4;
-        w98_entropy_add(batch, nb, bits);
+        w9x_entropy_add(batch, nb, bits);
         credited += bits;
     }
     (void)sink;

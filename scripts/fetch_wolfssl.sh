@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Add wolfSSL as a git submodule at third_party/wolfssl, pinned to a release.
-# Run once after cloning Win98TLS (or `git submodule update --init` if the
+# Run once after cloning Win9XTLS (or `git submodule update --init` if the
 # submodule entry is already committed).
 #
 #   scripts/fetch_wolfssl.sh            # pinned default

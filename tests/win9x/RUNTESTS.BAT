@@ -1,14 +1,14 @@
 @ECHO OFF
-REM Win98TLS on-target test run. SPDX-License-Identifier: GPL-3.0-or-later
-REM Run from the folder (or CD) holding W98GET.EXE. Results go to RESULTS.TXT
-REM in C:\W98TLS so they survive when run from a read-only CD.
+REM Win9XTLS on-target test run. SPDX-License-Identifier: GPL-3.0-or-later
+REM Run from the folder (or CD) holding W9XGET.EXE. Results go to RESULTS.TXT
+REM in C:\W9XTLS so they survive when run from a read-only CD.
 REM Positive tests should say OK; the badssl.com tests are EXPECTED to fail.
 
-IF NOT EXIST C:\W98TLS\NUL MD C:\W98TLS
-SET OUT=C:\W98TLS\RESULTS.TXT
-SET G=W98GET --diag-stdout --seed C:\W98TLS\W98TLS.RND
+IF NOT EXIST C:\W9XTLS\NUL MD C:\W9XTLS
+SET OUT=C:\W9XTLS\RESULTS.TXT
+SET G=W9XGET --diag-stdout --seed C:\W9XTLS\W9XTLS.RND
 
-ECHO Win98TLS test run > %OUT%
+ECHO Win9XTLS test run > %OUT%
 VER >> %OUT%
 
 ECHO [1] built-in roots >> %OUT%
@@ -19,7 +19,7 @@ ECHO [2] clock check >> %OUT%
 IF ERRORLEVEL 1 ECHO     clock check FAILED or clock is off >> %OUT%
 
 ECHO [3] Wikipedia TLS 1.3 >> %OUT%
-%G% -v -o C:\W98TLS\EARTH.JSN https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare >> %OUT%
+%G% -v -o C:\W9XTLS\EARTH.JSN https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare >> %OUT%
 IF ERRORLEVEL 1 ECHO     FAILED >> %OUT%
 IF NOT ERRORLEVEL 1 ECHO     OK >> %OUT%
 

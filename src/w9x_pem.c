@@ -1,9 +1,9 @@
 /*
- * w98_pem.c -- minimal PEM (base64) certificate decoding.
+ * w9x_pem.c -- minimal PEM (base64) certificate decoding.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include <string.h>
-#include "w98_pem.h"
+#include "w9x_pem.h"
 
 static int b64val(int c)
 {
@@ -15,7 +15,7 @@ static int b64val(int c)
     return -1;
 }
 
-long w98_base64_decode(const char *in, size_t in_len,
+long w9x_base64_decode(const char *in, size_t in_len,
                        unsigned char *out, size_t out_cap)
 {
     unsigned long acc = 0;
@@ -50,7 +50,7 @@ static const char *find(const char *hay, size_t hay_len, const char *needle)
     return NULL;
 }
 
-long w98_pem_next_cert(const char *text, size_t len, size_t *pos,
+long w9x_pem_next_cert(const char *text, size_t len, size_t *pos,
                        unsigned char *der, size_t der_cap)
 {
     static const char BEGIN[] = "-----BEGIN CERTIFICATE-----";
@@ -64,7 +64,7 @@ long w98_pem_next_cert(const char *text, size_t len, size_t *pos,
     b += sizeof(BEGIN) - 1;
     e = find(b, (size_t)(text + len - b), END);
     if (e == NULL) return -1;
-    n = w98_base64_decode(b, (size_t)(e - b), der, der_cap);
+    n = w9x_base64_decode(b, (size_t)(e - b), der, der_cap);
     *pos = (size_t)(e - text) + sizeof(END) - 1;
     return n <= 0 ? -1 : n;
 }

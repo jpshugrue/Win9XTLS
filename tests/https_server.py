@@ -43,9 +43,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _route(self, head):
         if self.path == "/hello":
-            self._send(b"Win98TLS says hello over TLS\n", head=head)
+            self._send(b"Win9XTLS says hello over TLS\n", head=head)
         elif self.path == "/chunked":
-            self._send(b"chunked transfer over TLS works on Win98TLS\n",
+            self._send(b"chunked transfer over TLS works on Win9XTLS\n",
                        chunked=True, head=head)
         elif self.path == "/big":
             self._send(BIG, head=head)

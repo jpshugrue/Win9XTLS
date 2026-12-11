@@ -5,16 +5,16 @@
 - Written in portable ANSI C for embedded systems.
 - Supports TLS 1.3 and 1.2 as a client.
 - Lets the application supply the network I/O and the RNG seed, which is
-  exactly where Windows 98 needs custom code.
+  exactly where Windows 9x needs custom code.
 - Someone has already ported it to 16-bit Windows 3.1 for TLS 1.3, so 32-bit
-  Windows 98 is the easier case.
+  Windows 9x is the easier case.
 
 BearSSL was ruled out because it has no TLS 1.3. Wikimedia already requires
 TLS 1.2 and is working towards 1.3, so a 1.2-only stack would have an expiry
 date. Recent mbedTLS needs a C99 compiler.
 
 The wolfSSL profile is `config/user_settings.h`. Native test builds and
-Windows 98 builds use the same file, so what you test is what you ship.
+Windows 9x builds use the same file, so what you test is what you ship.
 
 ## Threat model and choices
 
@@ -33,8 +33,8 @@ Windows 98 builds use the same file, so what you test is what you ship.
 
 ## Randomness (the part most likely to go wrong)
 
-Windows 98's CryptoAPI exists, but nobody should rely on its quality on 9x,
-so `w98_entropy.c` keeps its own pool:
+Windows 9x's CryptoAPI exists, but nobody should rely on its quality on 9x,
+so `w9x_entropy.c` keeps its own pool:
 
 ```
 state S (32 bytes), counter n
@@ -48,49 +48,53 @@ Each source gets a deliberately pessimistic credit, and seeding fails
 | Source | Credit |
 |---|---|
 | CryptGenRandom (loaded dynamically) | 192 bits |
-| Seed file `W98TLS.RND` (64 bytes; rewritten on load and at exit) | 128 bits |
+| Seed file `W9XTLS.RND` (64 bytes; rewritten on load and at exit) | 128 bits |
 | Timer jitter (RDTSC when the CPU has it, else QueryPerformanceCounter) | 1 bit per 4 samples that pass a repeat test |
 | System state (PIDs, memory, disk, cursor, time) | 16 bits |
-| GUI events via `w98tls_entropy_event()` | 1 bit per 8 distinct-timing events |
+| GUI events via `w9xtls_entropy_event()` | 1 bit per 8 distinct-timing events |
 
-RDTSC is only used when `IsProcessorFeaturePresent` says it's there, so the
-code is safe on a 486. Emulators can make timers very regular. The repeat
+RDTSC is only used after CPUID confirms the CPU has a timestamp counter (and
+CPUID itself is probed through the EFLAGS.ID bit first), so the code is safe
+on a 486 and needs no OS help. Emulators can make timers very regular. The repeat
 test then gives jitter no credit, rather than over-crediting a predictable
-clock. Check this on 86Box and UTM: `W98GET -v` prints the credited total.
+clock. Check this on 86Box and UTM: `W9XGET -v` prints the credited total.
 
 wolfSSL's Hash-DRBG is seeded through `CUSTOM_RAND_GENERATE_SEED` →
-`w98tls_rng_seed()`. If the pool can't supply a seed, wolfSSL refuses to
+`w9xtls_rng_seed()`. If the pool can't supply a seed, wolfSSL refuses to
 create the connection instead of running on a weak one.
 
 ## Clock
 
 Certificate validity needs the date to be roughly right. Old PCs often
-aren't. The library reports `W98TLS_ERR_CLOCK` when a certificate fails
-on dates, and `w98sntp_query()` / `W98GET --time` measures how far off the
+aren't. The library reports `W9XTLS_ERR_CLOCK` when a certificate fails
+on dates, and `w9xsntp_query()` / `W9XGET --time` measures how far off the
 local clock is. SNTP is unauthenticated, so the result is only advice: show
 it to the user and never use it to override certificate checks silently.
-Windows 98 lets any program set the clock, so an app may offer to fix it,
+Windows 9x lets any program set the clock, so an app may offer to fix it,
 but it should ask first.
 
-## Windows 98 compatibility rules
+## Windows 9x compatibility rules
+
+The baseline is Windows 95 with the Winsock 2 update; Windows 98 and ME
+are supersets of it.
 
 `src/platform_win32.c` is the only file that touches Win32:
 
 - ANSI ("A") functions only.
-- Winsock 2 calls that exist on 98: `gethostbyname`, `select`,
+- Winsock 2 calls that exist on every 9x release: `gethostbyname`, `select`,
   `ioctlsocket`. No `getaddrinfo`, `inet_pton` or `WSAPoll`.
-- Anything optional (CryptoAPI, `IsProcessorFeaturePresent`) is loaded
+- Anything optional (CryptoAPI) is loaded
   with `GetProcAddress`, so a missing function means a fallback, not a
   loader error.
 
-`scripts/check_win98_imports.py` reads the import table of the built `.exe`
-and fails the build on known post-98 DLLs and functions. That includes the
+`scripts/check_win9x_imports.py` reads the import table of the built `.exe`
+and fails the build on known DLLs and functions newer than Windows 9x. That includes the
 MSVCRT 7+ runtime functions that modern MinGW pulls in. It catches the
-common mistakes, but it is not proof: always run the binary on Windows 98 too.
+common mistakes, but it is not proof: always run the binary on Windows 9x too.
 
 ## HTTP
 
-`w98_http.c` is deliberately small:
+`w9x_http.c` is deliberately small:
 - Request/response over any read/write callbacks.
 - Bodies by Content-Length, chunked, or read-until-close.
 - No gzip, no redirects followed automatically (`location` is reported),
@@ -102,6 +106,6 @@ the roadmap.
 ## Code style
 
 - C89 with declarations at the top of blocks, `/* */` comments and no
-  `long long` in Win98TLS's own code, so it compiles with Open Watcom, MinGW
+  `long long` in Win9XTLS's own code, so it compiles with Open Watcom, MinGW
   and VC6-era compilers.
 - `make c89check` enforces this for the portable files.

@@ -1,4 +1,4 @@
-# Building for and testing on Windows 98 from a Mac
+# Building for and testing on Windows 9x from a Mac
 
 ## 1. Toolchain: Open Watcom v2 on macOS
 
@@ -17,7 +17,7 @@ sudo cp -R rel /opt/watcom
 If `./build.sh` ends with an error about DOSBox or `wgml`, only the
 documentation and help files failed. The compilers, linker and Win32
 libraries are already built, so run `./build.sh rel` anyway. (This is what
-happened when Win98TLS's own Watcom build was first verified.)
+happened when Win9XTLS's own Watcom build was first verified.)
 
 Option B: use a prebuilt snapshot from the project's GitHub releases page, if
 one is published for your Mac's architecture.
@@ -42,7 +42,7 @@ brew install mingw-w64
 make TARGET=mingw && make TARGET=mingw check-imports
 ```
 
-Modern MinGW-w64 can pull in MSVCRT functions that Windows 98 doesn't have,
+Modern MinGW-w64 can pull in MSVCRT functions that Windows 9x doesn't have,
 and `libwinpthread` (XP and later). The Makefile avoids the known traps
 (`-D__USE_MINGW_ANSI_STDIO=0`, static libgcc, no threads), and
 `check-imports` flags anything that slips through.
@@ -56,37 +56,41 @@ and `libwinpthread` (XP and later). The Makefile avoids the known traps
 | Suggested machine | Pentium 200 MMX or Pentium II, 64 MB RAM | i386 PC, 128 MB RAM |
 | Network card | an NE2000-compatible or RTL8139 card with SLiRP networking | `ne2k_pci` or `rtl8139` with shared networking |
 
-Win98 needs a driver for whatever network card you emulate. NE2000-compatible
-cards work with drivers that ship on the Windows 98 CD.
+For Windows 95, install Microsoft's "Windows Sockets 2 for Windows 95"
+update before running anything; without it `W9XGET.EXE` fails to load
+because `WS2_32.DLL` is missing.
+
+Win9x needs a driver for whatever network card you emulate. NE2000-compatible
+cards work with drivers that ship on the Windows 95, 98 and ME CDs.
 
 ## 3. Getting builds into the guest
 
-- **CD image:** `make TARGET=watcom iso` → mount `build/watcom/W98TLS.ISO`.
+- **CD image:** `make TARGET=watcom iso` → mount `build/watcom/W9XTLS.ISO`.
 - **HTTP:** run `scripts/serve_build.sh build/watcom` on the Mac, then browse
   to `http://<Mac IP>:8098/` in the guest's Internet Explorer. Under
   UTM/QEMU user networking the host is usually `10.0.2.2`.
 
-## 4. Test plan on Windows 98
+## 4. Test plan on Windows 9x
 
-Run these in a DOS box, in the folder holding `W98GET.EXE`:
+Run these in a DOS box, in the folder holding `W9XGET.EXE`:
 
 ```
-W98GET --list-cas
-W98GET --time
-W98GET -v https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
-W98GET -v --tls12 https://en.wikipedia.org/
-W98GET -v https://www.google.com/
-W98GET -v https://letsencrypt.org/
-W98GET --bench 5 https://en.wikipedia.org/
-W98GET https://expired.badssl.com/              (must FAIL: clock/expired)
-W98GET https://wrong.host.badssl.com/           (must FAIL: host name)
-W98GET https://untrusted-root.badssl.com/       (must FAIL: not trusted)
-W98GET -o EARTH.JSN https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
+W9XGET --list-cas
+W9XGET --time
+W9XGET -v https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
+W9XGET -v --tls12 https://en.wikipedia.org/
+W9XGET -v https://www.google.com/
+W9XGET -v https://letsencrypt.org/
+W9XGET --bench 5 https://en.wikipedia.org/
+W9XGET https://expired.badssl.com/              (must FAIL: clock/expired)
+W9XGET https://wrong.host.badssl.com/           (must FAIL: host name)
+W9XGET https://untrusted-root.badssl.com/       (must FAIL: not trusted)
+W9XGET -o EARTH.JSN https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
 ```
 
 Things to record for each emulator and for real hardware:
 - **Entropy:** the `entropy N bits` line from `-v`. It must be at least 256;
-  note how much comes from jitter alone (try deleting `W98TLS.RND`).
+  note how much comes from jitter alone (try deleting `W9XTLS.RND`).
 - **Handshake time:** from `--bench` (86Box with a period CPU).
 - **Errors:** any "linked to missing export" loader errors.
   `check-imports` should have caught them, so report them as bugs.

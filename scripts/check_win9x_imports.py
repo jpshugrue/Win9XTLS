@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check that a Win32 .exe/.dll only imports things Windows 98 SE provides.
+"""Check that a Win32 .exe/.dll only imports things Windows 9x provides.
 
 Modern toolchains quietly link against APIs that did not exist in 1999.
-The program then fails on Windows 98 with "The ... file is linked to missing
+The program then fails on Windows 9x with "The ... file is linked to missing
 export ..." before main() even runs. This script reads the PE import table
 and flags:
 
-  ERROR    DLLs that do not exist on Windows 98 (UCRT, api-ms-win-*, bcrypt,
+  ERROR    DLLs that do not exist on Windows 9x (UCRT, api-ms-win-*, bcrypt,
            libwinpthread, ...) and functions known to be XP-or-later.
   WARNING  Unicode ("...W") functions from KERNEL32/USER32/GDI32/ADVAPI32,
-           which are mostly unimplemented stubs on Windows 9x.
+           which are mostly unimplemented stubs on Windows 9x; and functions
+           added in Windows 98, which are missing on Windows 95.
+  NOTE     WS2_32.DLL: Windows 95 needs the free Winsock 2 update.
 
 It is a denylist, so passing it is necessary but not sufficient: always run
-the result on Windows 98 (86Box/UTM) too. Pure standard library.
+the result on Windows 9x (86Box/UTM) too. Pure standard library.
 
-usage: check_win98_imports.py FILE.exe [FILE.dll ...]   (exit 1 on errors)
+usage: check_win9x_imports.py FILE.exe [FILE.dll ...]   (exit 1 on errors)
 """
 import struct
 import sys
@@ -28,7 +30,7 @@ BAD_DLLS = {
 BAD_DLL_PREFIXES = ("api-ms-win-", "ext-ms-win-", "msvcr1", "msvcr7",
                     "msvcr8", "msvcr9", "vcruntime", "msvcp")
 
-# Functions that do not exist in the Windows 98 SE system DLLs.
+# Functions that do not exist in the Windows 9x system DLLs (95, 98, ME).
 BAD_FUNCS = {
     "ws2_32.dll": {
         "getaddrinfo", "freeaddrinfo", "getnameinfo", "GetAddrInfoW",
@@ -66,7 +68,8 @@ BAD_FUNCS = {
         "EventUnregister",
     },
     "msvcrt.dll": {
-        # Windows 98 ships MSVCRT 6.0; later runtime additions are missing.
+        # Windows 9x has MSVCRT 6.0 at most (original Windows 95 has none);
+        # later runtime additions are missing.
         "__mb_cur_max_func", "___mb_cur_max_func", "__iob_func", "_time64",
         "_localtime64", "_gmtime64", "_mktime64", "_mkgmtime", "_mkgmtime64",
         "_ftime64", "_fstat64", "_stat64", "_wstat64", "_ctime64",
@@ -79,6 +82,22 @@ BAD_FUNCS = {
         "_configthreadlocale", "_lock_file", "_unlock_file",
     },
 }
+# Present in Windows 98/ME but not in Windows 95 (or 95 OSR2 only).
+WIN95_MISSING = {
+    "kernel32.dll": {
+        "GetFileAttributesExA", "IsDebuggerPresent", "CreateWaitableTimerA",
+        "OpenWaitableTimerA", "SetWaitableTimer", "CancelWaitableTimer",
+        "InterlockedCompareExchange", "InterlockedExchangeAdd",
+        "GetDiskFreeSpaceExA", "CopyFileExA", "GetLongPathNameA",
+        "IsProcessorFeaturePresent", "QueueUserAPC",
+    },
+    "user32.dll": {
+        "SendInput", "TrackMouseEvent", "GetMonitorInfoA", "MonitorFromWindow",
+        "MonitorFromPoint", "EnumDisplayMonitors", "AnimateWindow",
+        "GetMenuInfo", "SetMenuInfo", "LockSetForegroundWindow",
+    },
+}
+
 # "W" functions that do work on Windows 9x (a short, well-known list).
 OK_WIDE = {
     "MultiByteToWideChar", "WideCharToMultiByte", "lstrlenW", "MessageBoxW",
@@ -161,18 +180,23 @@ def check(path):
     with open(path, "rb") as f:
         data = f.read()
     imports = read_imports(data)
-    errors, warnings = [], []
+    errors, warnings, notes = [], [], []
     for dll, funcs in sorted(imports.items()):
         if dll in BAD_DLLS or dll.startswith(BAD_DLL_PREFIXES):
-            errors.append("%s: DLL not present on Windows 98" % dll)
+            errors.append("%s: DLL not present on Windows 9x" % dll)
+        if dll == "ws2_32.dll":
+            notes.append("ws2_32.dll: Windows 95 needs the Winsock 2 update")
         bad = BAD_FUNCS.get(dll, set())
+        w95 = WIN95_MISSING.get(dll, set())
         for fn in funcs:
             if fn in bad:
-                errors.append("%s!%s: not available on Windows 98" % (dll, fn))
+                errors.append("%s!%s: not available on Windows 9x" % (dll, fn))
+            elif fn in w95:
+                warnings.append("%s!%s: Windows 98/ME only, missing on Windows 95" % (dll, fn))
             elif (dll in WIDE_DLLS and fn.endswith("W") and fn not in OK_WIDE
                   and len(fn) > 1 and fn[-2].islower()):
                 warnings.append("%s!%s: Unicode API, usually a stub on Win9x" % (dll, fn))
-    return imports, errors, warnings
+    return imports, errors, warnings, notes
 
 
 def main(argv):
@@ -182,7 +206,7 @@ def main(argv):
     rc = 0
     for path in argv[1:]:
         try:
-            imports, errors, warnings = check(path)
+            imports, errors, warnings, notes = check(path)
         except (OSError, PEError, struct.error, ValueError) as e:
             print("%s: cannot read imports: %s" % (path, e))
             rc = 1
@@ -192,6 +216,8 @@ def main(argv):
         for dll, funcs in sorted(imports.items()):
             print("  %-14s %3d  %s" % (dll, len(funcs), ", ".join(sorted(funcs)[:6]) +
                                        (" ..." if len(funcs) > 6 else "")))
+        for n in notes:
+            print("  NOTE   ", n)
         for w in warnings:
             print("  WARNING", w)
         for e in errors:
@@ -199,7 +225,7 @@ def main(argv):
         if errors:
             rc = 1
         else:
-            print("  OK: no known Windows 98 incompatibilities")
+            print("  OK: no known Windows 9x incompatibilities")
     return rc
 
 

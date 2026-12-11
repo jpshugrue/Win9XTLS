@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for scripts/check_win98_imports.py using synthetic PE32 files."""
+"""Tests for scripts/check_win9x_imports.py using synthetic PE32 files."""
 import os
 import struct
 import sys
@@ -8,7 +8,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
-import check_win98_imports as chk  # noqa: E402
+import check_win9x_imports as chk  # noqa: E402
 
 
 def build_pe(imports):
@@ -76,31 +76,37 @@ def run(imports):
 def main():
     fails = 0
 
-    imps, errs, warns = run([("KERNEL32.dll", ["GetTickCount", "LoadLibraryA"]),
+    imps, errs, warns, notes = run([("KERNEL32.dll", ["GetTickCount", "LoadLibraryA"]),
                              ("WS2_32.dll", ["socket", 23]),
                              ("msvcrt.dll", ["printf"])])
     if errs or warns:
         print("FAIL clean image flagged:", errs, warns); fails += 1
+    if notes != ["ws2_32.dll: Windows 95 needs the Winsock 2 update"]:
+        print("FAIL Winsock 2 note:", notes); fails += 1
     if imps.get("ws2_32.dll") != ["socket", "#23"]:
         print("FAIL import parsing:", imps); fails += 1
 
-    _, errs, _ = run([("WS2_32.dll", ["getaddrinfo"]),
+    _, errs, _, _ = run([("WS2_32.dll", ["getaddrinfo"]),
                       ("KERNEL32.dll", ["GetTickCount64"])])
     if len(errs) != 2:
         print("FAIL XP-only functions not flagged:", errs); fails += 1
 
-    _, errs, _ = run([("api-ms-win-crt-runtime-l1-1-0.dll", ["_initterm"]),
+    _, errs, _, _ = run([("api-ms-win-crt-runtime-l1-1-0.dll", ["_initterm"]),
                       ("ucrtbase.dll", ["malloc"])])
     if len(errs) != 2:
         print("FAIL modern DLLs not flagged:", errs); fails += 1
 
-    _, errs, warns = run([("KERNEL32.dll", ["CreateFileW", "MultiByteToWideChar"])])
+    _, errs, warns, _ = run([("KERNEL32.dll", ["CreateFileW", "MultiByteToWideChar"])])
     if errs or warns != ["kernel32.dll!CreateFileW: Unicode API, usually a stub on Win9x"]:
         print("FAIL wide-API warning:", errs, warns); fails += 1
 
-    _, errs, _ = run([("msvcrt.dll", ["__mb_cur_max_func"])])
+    _, errs, _, _ = run([("msvcrt.dll", ["__mb_cur_max_func"])])
     if len(errs) != 1:
         print("FAIL msvcrt 7+ function not flagged:", errs); fails += 1
+
+    _, errs, warns, _ = run([("KERNEL32.dll", ["IsDebuggerPresent", "GetTickCount"])])
+    if errs or warns != ["kernel32.dll!IsDebuggerPresent: Windows 98/ME only, missing on Windows 95"]:
+        print("FAIL Win95 warning:", errs, warns); fails += 1
 
     print("import checker tests: %s" % ("all passed" if not fails else "%d failed" % fails))
     return 1 if fails else 0

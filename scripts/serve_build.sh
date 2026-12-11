@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Serve a build directory over plain HTTP so Windows 98 (in UTM/86Box or on
+# Serve a build directory over plain HTTP so Windows 9x (in UTM/86Box or on
 # a real PC on your LAN) can download it with Internet Explorer.
 #
 #   scripts/serve_build.sh build/watcom [port]
