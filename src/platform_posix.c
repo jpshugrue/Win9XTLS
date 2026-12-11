@@ -1,0 +1,243 @@
+/*
+ * platform_posix.c -- macOS / Linux implementation, used for native testing.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#if !defined(_WIN32)
+
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200112L
+#endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE
+#endif
+
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/select.h>
+#include <sys/time.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <string.h>
+#include <stdio.h>
+#include <time.h>
+
+#include "w98_platform.h"
+#include "w98_entropy.h"
+
+int w98p_net_init(void) { return W98P_OK; }
+void w98p_net_cleanup(void) { }
+int w98p_last_os_error(void) { return errno; }
+
+int w98p_resolve4(const char *host, unsigned long *addr_be)
+{
+    struct addrinfo hints, *res = NULL;
+    in_addr_t a;
+
+    if (host == NULL || addr_be == NULL) return W98P_ERR;
+    a = inet_addr(host);
+    if (a != (in_addr_t)-1) { *addr_be = (unsigned long)a; return W98P_OK; }
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, NULL, &hints, &res) != 0 || res == NULL)
+        return W98P_RESOLVE;
+    *addr_be = (unsigned long)((struct sockaddr_in *)res->ai_addr)->sin_addr.s_addr;
+    freeaddrinfo(res);
+    return W98P_OK;
+}
+
+static int wait_fd(int fd, int for_write, unsigned long timeout_ms)
+{
+    fd_set fds;
+    struct timeval tv;
+    int r;
+
+    do {
+        FD_ZERO(&fds); FD_SET(fd, &fds);
+        tv.tv_sec = (long)(timeout_ms / 1000);
+        tv.tv_usec = (long)((timeout_ms % 1000) * 1000);
+        r = select(fd + 1, for_write ? NULL : &fds, for_write ? &fds : NULL,
+                   NULL, timeout_ms ? &tv : NULL);
+    } while (r < 0 && errno == EINTR);
+    if (r == 0) return W98P_TIMEOUT;
+    if (r < 0) return W98P_ERR;
+    return W98P_OK;
+}
+
+int w98p_tcp_connect(unsigned long addr_be, unsigned short port,
+                     unsigned long timeout_ms, w98p_sock *out)
+{
+    int fd, flags, r, one = 1;
+    struct sockaddr_in sa;
+
+    *out = W98P_BAD_SOCK;
+    fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return W98P_ERR;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+    sa.sin_addr.s_addr = (in_addr_t)addr_be;
+
+    flags = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    r = connect(fd, (struct sockaddr *)&sa, sizeof(sa));
+    if (r < 0) {
+        if (errno != EINPROGRESS) { close(fd); return W98P_ERR; }
+        r = wait_fd(fd, 1, timeout_ms);
+        if (r != W98P_OK) { close(fd); return r; }
+        {
+            int soerr = 0;
+            socklen_t len = sizeof(soerr);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &len) != 0 || soerr) {
+                close(fd);
+                errno = soerr;
+                return W98P_ERR;
+            }
+        }
+    }
+    fcntl(fd, F_SETFL, flags);
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+#ifdef SO_NOSIGPIPE
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+    *out = (w98p_sock)fd;
+    return W98P_OK;
+}
+
+int w98p_tcp_send(w98p_sock s, const void *buf, int len, unsigned long timeout_ms)
+{
+    int r = wait_fd((int)s, 1, timeout_ms);
+    if (r != W98P_OK) return r;
+#ifdef MSG_NOSIGNAL
+    r = (int)send((int)s, buf, (size_t)len, MSG_NOSIGNAL);
+#else
+    r = (int)send((int)s, buf, (size_t)len, 0);
+#endif
+    return r < 0 ? W98P_ERR : r;
+}
+
+int w98p_tcp_recv(w98p_sock s, void *buf, int len, unsigned long timeout_ms)
+{
+    int r = wait_fd((int)s, 0, timeout_ms);
+    if (r != W98P_OK) return r;
+    r = (int)recv((int)s, buf, (size_t)len, 0);
+    if (r == 0) return W98P_CLOSED;
+    if (r < 0) return (errno == ECONNRESET) ? W98P_CLOSED : W98P_ERR;
+    return r;
+}
+
+void w98p_sock_close(w98p_sock s)
+{
+    if (s != W98P_BAD_SOCK) close((int)s);
+}
+
+int w98p_udp_open(w98p_sock *out)
+{
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    *out = fd < 0 ? W98P_BAD_SOCK : (w98p_sock)fd;
+    return fd < 0 ? W98P_ERR : W98P_OK;
+}
+
+int w98p_udp_sendto(w98p_sock s, unsigned long addr_be, unsigned short port,
+                    const void *buf, int len)
+{
+    struct sockaddr_in sa;
+    int r;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+    sa.sin_addr.s_addr = (in_addr_t)addr_be;
+    r = (int)sendto((int)s, buf, (size_t)len, 0, (struct sockaddr *)&sa, sizeof(sa));
+    return r < 0 ? W98P_ERR : r;
+}
+
+int w98p_udp_recv(w98p_sock s, void *buf, int len, unsigned long timeout_ms)
+{
+    int r = wait_fd((int)s, 0, timeout_ms);
+    if (r != W98P_OK) return r;
+    r = (int)recv((int)s, buf, (size_t)len, 0);
+    return r < 0 ? W98P_ERR : r;
+}
+
+unsigned long w98p_ticks_ms(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (unsigned long)tv.tv_sec * 1000UL + (unsigned long)(tv.tv_usec / 1000);
+}
+
+long w98p_unix_time(void)
+{
+    return (long)time(NULL);
+}
+
+unsigned long w98p_hires_counter(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (unsigned long)tv.tv_sec * 1000000UL + (unsigned long)tv.tv_usec;
+}
+
+unsigned w98p_entropy_os(void)
+{
+    unsigned char buf[32];
+    FILE *f = fopen("/dev/urandom", "rb");
+    unsigned credited = 0;
+    if (f != NULL) {
+        if (fread(buf, 1, sizeof(buf), f) == sizeof(buf)) {
+            w98_entropy_add(buf, sizeof(buf), 256);
+            credited = 256;
+        }
+        fclose(f);
+    }
+    memset(buf, 0, sizeof(buf));
+    return credited;
+}
+
+unsigned w98p_entropy_system(void)
+{
+    struct { long pid; struct timeval tv; void *stack; } s;
+    memset(&s, 0, sizeof(s));
+    s.pid = (long)getpid();
+    gettimeofday(&s.tv, NULL);
+    s.stack = (void *)&s;
+    w98_entropy_add(&s, sizeof(s), 0);
+    return 0;
+}
+
+unsigned w98p_entropy_jitter(unsigned samples)
+{
+    unsigned char batch[64];
+    unsigned i, nb = 0, good = 0, credited = 0;
+    unsigned long prev, d1 = 0, d2 = 0;
+    volatile unsigned long sink = 0;
+
+    prev = w98p_hires_counter();
+    for (i = 0; i < samples; i++) {
+        unsigned long now, d;
+        unsigned j;
+        for (j = 0; j < 64; j++) sink = sink * 31 + j;
+        now = w98p_hires_counter();
+        d = now - prev; prev = now;
+        if (d != d1 && d != d2) good++;
+        d2 = d1; d1 = d;
+        batch[nb++] = (unsigned char)(d ^ (d >> 8));
+        if (nb == sizeof(batch)) {
+            w98_entropy_add(batch, nb, good / 4);
+            credited += good / 4;
+            nb = 0; good = 0;
+        }
+    }
+    if (nb) { w98_entropy_add(batch, nb, good / 4); credited += good / 4; }
+    (void)sink;
+    return credited;
+}
+
+#endif /* !_WIN32 */

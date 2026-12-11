@@ -1,0 +1,107 @@
+# Design notes
+
+## Why wolfSSL
+
+- Written in portable ANSI C for embedded systems.
+- Supports TLS 1.3 and 1.2 as a client.
+- Lets the application supply the network I/O and the RNG seed, which is
+  exactly where Windows 98 needs custom code.
+- Someone has already ported it to 16-bit Windows 3.1 for TLS 1.3, so 32-bit
+  Windows 98 is the easier case.
+
+BearSSL was ruled out because it has no TLS 1.3. Wikimedia already requires
+TLS 1.2 and is working towards 1.3, so a 1.2-only stack would have an expiry
+date. Recent mbedTLS needs a C99 compiler.
+
+The wolfSSL profile is `config/user_settings.h`. Native test builds and
+Windows 98 builds use the same file, so what you test is what you ship.
+
+## Threat model and choices
+
+| Concern | Decision |
+|---|---|
+| Protocol versions | TLS 1.3 preferred, TLS 1.2 minimum; 1.0 and 1.1 compiled out |
+| Ciphers | ChaCha20-Poly1305 first (fast without AES-NI), then AES-GCM |
+| Key exchange | X25519 key share only (halves keygen time); P-256/P-384 accepted on HelloRetryRequest |
+| Server auth | Full chain verification plus host name (SNI always sent); IP hosts checked against IP SANs |
+| Failure mode | Fail closed: if a check can't be set up, the connection is refused |
+| Trust store | 23 roots compiled in (see `certs/MANIFEST.md`); apps can add more |
+| Revocation | Not checked (no OCSP/CRL). Same as most embedded clients; short-lived certificates limit the exposure |
+| Client certificates | Not supported (client only, `NO_WOLFSSL_SERVER`) |
+
+`insecure_no_verify` / `--insecure` exists only for lab debugging.
+
+## Randomness (the part most likely to go wrong)
+
+Windows 98's CryptoAPI exists, but nobody should rely on its quality on 9x,
+so `w98_entropy.c` keeps its own pool:
+
+```
+state S (32 bytes), counter n
+add(x):     S = SHA256("A" || S || n || len || x)
+extract(k): out_i = SHA256("O" || S || n || i);  then S = SHA256("R" || S || n)
+```
+
+Each source gets a deliberately pessimistic credit, and seeding fails
+(closed) until 256 bits have been credited:
+
+| Source | Credit |
+|---|---|
+| CryptGenRandom (loaded dynamically) | 192 bits |
+| Seed file `W98TLS.RND` (64 bytes; rewritten on load and at exit) | 128 bits |
+| Timer jitter (RDTSC when the CPU has it, else QueryPerformanceCounter) | 1 bit per 4 samples that pass a repeat test |
+| System state (PIDs, memory, disk, cursor, time) | 16 bits |
+| GUI events via `w98tls_entropy_event()` | 1 bit per 8 distinct-timing events |
+
+RDTSC is only used when `IsProcessorFeaturePresent` says it's there, so the
+code is safe on a 486. Emulators can make timers very regular. The repeat
+test then gives jitter no credit, rather than over-crediting a predictable
+clock. Check this on 86Box and UTM: `W98GET -v` prints the credited total.
+
+wolfSSL's Hash-DRBG is seeded through `CUSTOM_RAND_GENERATE_SEED` →
+`w98tls_rng_seed()`. If the pool can't supply a seed, wolfSSL refuses to
+create the connection instead of running on a weak one.
+
+## Clock
+
+Certificate validity needs the date to be roughly right. Old PCs often
+aren't. The library reports `W98TLS_ERR_CLOCK` when a certificate fails
+on dates, and `w98sntp_query()` / `W98GET --time` measures how far off the
+local clock is. SNTP is unauthenticated, so the result is only advice: show
+it to the user and never use it to override certificate checks silently.
+Windows 98 lets any program set the clock, so an app may offer to fix it,
+but it should ask first.
+
+## Windows 98 compatibility rules
+
+`src/platform_win32.c` is the only file that touches Win32:
+
+- ANSI ("A") functions only.
+- Winsock 2 calls that exist on 98: `gethostbyname`, `select`,
+  `ioctlsocket`. No `getaddrinfo`, `inet_pton` or `WSAPoll`.
+- Anything optional (CryptoAPI, `IsProcessorFeaturePresent`) is loaded
+  with `GetProcAddress`, so a missing function means a fallback, not a
+  loader error.
+
+`scripts/check_win98_imports.py` reads the import table of the built `.exe`
+and fails the build on known post-98 DLLs and functions. That includes the
+MSVCRT 7+ runtime functions that modern MinGW pulls in. It catches the
+common mistakes, but it is not proof: always run the binary on Windows 98 too.
+
+## HTTP
+
+`w98_http.c` is deliberately small:
+- Request/response over any read/write callbacks.
+- Bodies by Content-Length, chunked, or read-until-close.
+- No gzip, no redirects followed automatically (`location` is reported),
+  no proxies.
+
+A higher-level fetch layer (redirects, gzip via zlib, connection reuse) is on
+the roadmap.
+
+## Code style
+
+- C89 with declarations at the top of blocks, `/* */` comments and no
+  `long long` in Win98TLS's own code, so it compiles with Open Watcom, MinGW
+  and VC6-era compilers.
+- `make c89check` enforces this for the portable files.

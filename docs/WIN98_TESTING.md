@@ -1,0 +1,87 @@
+# Building for and testing on Windows 98 from a Mac
+
+## 1. Toolchain: Open Watcom v2 on macOS
+
+Open Watcom v2 builds and runs natively on macOS, including Apple Silicon.
+It cross-compiles Win32 programs that run on Windows 95/98/ME.
+
+Option A: build from source (about 30–60 minutes, needs Xcode command-line tools):
+
+```sh
+git clone --depth 1 https://github.com/open-watcom/open-watcom-v2 ~/src/open-watcom-v2
+cd ~/src/open-watcom-v2
+./build.sh && ./build.sh rel          # binaries land in ./rel
+sudo cp -R rel /opt/watcom
+```
+
+Option B: use a prebuilt snapshot from the project's GitHub releases page, if
+one is published for your Mac's architecture.
+
+Then, in each shell where you build:
+
+```sh
+export WATCOM=/opt/watcom
+export PATH=$WATCOM/armo64:$PATH       # Apple Silicon; Intel Macs: $WATCOM/bino64
+export INCLUDE=$WATCOM/h:$WATCOM/h/nt
+make TARGET=watcom
+make TARGET=watcom check-imports
+```
+
+The folder name for the host binaries depends on the host and on the Open
+Watcom version. Run `ls $WATCOM` and pick the folder that contains `owcc`.
+
+### Alternative: MinGW
+
+```sh
+brew install mingw-w64
+make TARGET=mingw && make TARGET=mingw check-imports
+```
+
+Modern MinGW-w64 can pull in MSVCRT functions that Windows 98 doesn't have,
+and `libwinpthread` (XP and later). The Makefile avoids the known traps
+(`-D__USE_MINGW_ANSI_STDIO=0`, static libgcc, no threads), and
+`check-imports` flags anything that slips through.
+
+## 2. Emulator
+
+| | 86Box | UTM (QEMU) |
+|---|---|---|
+| Best for | realistic speed (handshake timing) | fast edit-build-test loops |
+| Apple Silicon | native universal build | x86 emulated by QEMU |
+| Suggested machine | Pentium 200 MMX or Pentium II, 64 MB RAM | i386 PC, 128 MB RAM |
+| Network card | an NE2000-compatible or RTL8139 card with SLiRP networking | `ne2k_pci` or `rtl8139` with shared networking |
+
+Win98 needs a driver for whatever network card you emulate. NE2000-compatible
+cards work with drivers that ship on the Windows 98 CD.
+
+## 3. Getting builds into the guest
+
+- **CD image:** `make TARGET=watcom iso` → mount `build/watcom/W98TLS.ISO`.
+- **HTTP:** run `scripts/serve_build.sh build/watcom` on the Mac, then browse
+  to `http://<Mac IP>:8098/` in the guest's Internet Explorer. Under
+  UTM/QEMU user networking the host is usually `10.0.2.2`.
+
+## 4. Test plan on Windows 98
+
+Run these in a DOS box, in the folder holding `W98GET.EXE`:
+
+```
+W98GET --list-cas
+W98GET --time
+W98GET -v https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
+W98GET -v --tls12 https://en.wikipedia.org/
+W98GET -v https://www.google.com/
+W98GET -v https://letsencrypt.org/
+W98GET --bench 5 https://en.wikipedia.org/
+W98GET https://expired.badssl.com/              (must FAIL: clock/expired)
+W98GET https://wrong.host.badssl.com/           (must FAIL: host name)
+W98GET https://untrusted-root.badssl.com/       (must FAIL: not trusted)
+W98GET -o EARTH.JSN https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
+```
+
+Things to record for each emulator and for real hardware:
+- **Entropy:** the `entropy N bits` line from `-v`. It must be at least 256;
+  note how much comes from jitter alone (try deleting `W98TLS.RND`).
+- **Handshake time:** from `--bench` (86Box with a period CPU).
+- **Errors:** any "linked to missing export" loader errors.
+  `check-imports` should have caught them, so report them as bugs.

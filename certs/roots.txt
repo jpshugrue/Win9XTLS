@@ -1,0 +1,46 @@
+# Root certificates compiled into Win98TLS, by subject Common Name.
+#
+# The set covers the CAs behind most of today's HTTPS: Wikimedia, Google,
+# Amazon/CloudFront, Cloudflare, Let's Encrypt sites, and most commercial
+# certificates. It is deliberately small (memory and review effort matter on
+# a 1998 machine). To change it:
+#
+#   1. edit this list
+#   2. python3 scripts/ca_bundle.py select <modern CA dir or cacert.pem>
+#   3. python3 scripts/ca_bundle.py generate
+#   4. review certs/MANIFEST.md and the diff, then commit
+#
+# Applications can always add more roots at run time with
+# w98tls_ctx_add_ca_file().
+
+# Let's Encrypt
+ISRG Root X1
+ISRG Root X2
+
+# DigiCert (Wikimedia, many others)
+DigiCert Global Root G2
+DigiCert Global Root G3
+DigiCert TLS ECC P384 Root G5
+DigiCert TLS RSA4096 Root G5
+
+# GlobalSign
+GlobalSign
+GlobalSign Root E46
+GlobalSign Root R46
+
+# Google Trust Services (Google, many Cloudflare sites)
+GTS Root R1
+GTS Root R3
+GTS Root R4
+
+# Sectigo / USERTrust
+USERTrust RSA Certification Authority
+USERTrust ECC Certification Authority
+Sectigo Public Server Authentication Root R46
+Sectigo Public Server Authentication Root E46
+
+# Amazon
+Amazon Root CA 1
+Amazon Root CA 2
+Amazon Root CA 3
+Amazon Root CA 4

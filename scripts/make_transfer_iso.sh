@@ -1,0 +1,38 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Package a build directory as a CD image you can mount in 86Box or UTM, so
+# Windows 98 sees the files as drive D: (or similar).
+#
+#   scripts/make_transfer_iso.sh build/watcom      -> build/watcom/W98TLS.ISO
+#
+# Uses hdiutil on macOS, otherwise xorriso / genisoimage / mkisofs.
+set -eu
+SRC=${1:-build/watcom}
+ISO=$SRC/W98TLS.ISO
+STAGE=$SRC/iso-stage
+
+rm -rf "$STAGE" "$ISO"
+mkdir -p "$STAGE"
+# 8.3 upper-case names keep Windows 98 and plain ISO9660 happy.
+for f in "$SRC"/*.exe "$SRC"/*.EXE "$SRC"/*.lib "$SRC"/*.a; do
+  [ -f "$f" ] || continue
+  base=$(basename "$f" | tr '[:lower:]' '[:upper:]')
+  cp "$f" "$STAGE/$base"
+done
+[ -d tests/win98 ] && cp tests/win98/*.BAT "$STAGE/" 2>/dev/null || true
+cp README.md "$STAGE/README.TXT" 2>/dev/null || true
+
+if command -v hdiutil >/dev/null 2>&1; then
+  hdiutil makehybrid -quiet -iso -joliet -default-volume-name W98TLS -o "$ISO" "$STAGE"
+elif command -v xorriso >/dev/null 2>&1; then
+  xorriso -as mkisofs -quiet -J -V W98TLS -o "$ISO" "$STAGE"
+elif command -v genisoimage >/dev/null 2>&1; then
+  genisoimage -quiet -J -V W98TLS -o "$ISO" "$STAGE"
+elif command -v mkisofs >/dev/null 2>&1; then
+  mkisofs -quiet -J -V W98TLS -o "$ISO" "$STAGE"
+else
+  echo "no ISO tool found (need hdiutil, xorriso, genisoimage or mkisofs)"; exit 1
+fi
+rm -rf "$STAGE"
+echo "wrote $ISO"

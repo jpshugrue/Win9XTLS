@@ -1,0 +1,97 @@
+/*
+ * user_settings.h -- wolfSSL build profile for Win98TLS
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Compiled into wolfSSL with -DWOLFSSL_USER_SETTINGS. The same profile is
+ * used for the native (macOS/Linux) test build and the Windows 98 build, so
+ * protocol behaviour you test on the Mac is the behaviour you ship.
+ *
+ * Goals:
+ *   - TLS 1.3 + TLS 1.2 client, nothing older.
+ *   - Algorithms modern servers (Wikimedia, Google, Cloudflare, ...) negotiate.
+ *   - Fast on a Pentium without AES instructions: ChaCha20-Poly1305 first.
+ *   - No threads, no filesystem, no sockets inside wolfSSL: Win98TLS supplies
+ *     I/O callbacks and the RNG seed itself.
+ */
+#ifndef W98TLS_USER_SETTINGS_H
+#define W98TLS_USER_SETTINGS_H
+
+/* ---- Platform -------------------------------------------------------- */
+#define SINGLE_THREADED          /* no mutex / atomic API use               */
+#define NO_FILESYSTEM            /* CAs are loaded from memory              */
+#define WOLFSSL_USER_IO          /* we install recv/send callbacks          */
+#define NO_WRITEV
+#define NO_MAIN_DRIVER
+#define WOLFSSL_IGNORE_FILE_WARN /* lets the Makefile glob all .c files     */
+#define NO_WOLFSSL_SERVER        /* client only: smaller, fewer code paths  */
+
+/* ---- Protocol -------------------------------------------------------- */
+#define WOLFSSL_TLS13
+#define NO_OLD_TLS               /* drop TLS 1.0 / 1.1                      */
+#define HAVE_TLS_EXTENSIONS
+#define HAVE_SUPPORTED_CURVES
+#define HAVE_SNI                 /* mandatory for shared hosting / CDNs     */
+#define HAVE_ALPN
+#define HAVE_EXTENDED_MASTER
+#define HAVE_ENCRYPT_THEN_MAC
+#define HAVE_HKDF
+#define WOLFSSL_ALT_CERT_CHAINS  /* accept valid alternate/cross-signed paths */
+#define WOLFSSL_IP_ALT_NAME      /* match https://<IP>/ against IP SANs      */
+
+/* ---- Ciphers & hashes ------------------------------------------------ */
+#define HAVE_CHACHA
+#define HAVE_POLY1305
+#define HAVE_AESGCM
+#define GCM_TABLE_4BIT           /* reasonable speed/size trade on a P5     */
+#define WOLFSSL_SHA384
+#define WOLFSSL_SHA512
+
+/* ---- Public key ------------------------------------------------------ */
+#define HAVE_ECC
+#define ECC_SHAMIR
+#define ECC_TIMING_RESISTANT
+#define HAVE_CURVE25519          /* X25519 key share                        */
+#define WC_RSA_PSS               /* required for RSA signatures in TLS 1.3  */
+#define WC_RSA_BLINDING
+#define TFM_TIMING_RESISTANT
+
+/* ---- Big-number math --------------------------------------------------
+ * sp_int with the 32-bit C implementations; no assembly, so the same code
+ * builds with Open Watcom, MinGW and native gcc/clang. */
+#define WOLFSSL_SP_MATH_ALL
+#define WOLFSSL_HAVE_SP_RSA
+#define WOLFSSL_HAVE_SP_ECC
+#define WOLFSSL_SP_384
+#define SP_INT_BITS 4096         /* 4096-bit RSA roots exist in the wild    */
+
+/* ---- Things we never need ------------------------------------------- */
+#define NO_DSA
+#define NO_DH
+#define NO_RC4
+#define NO_MD4
+#define NO_DES3
+#define NO_PSK
+#define NO_PWDBASED
+#define NO_PKCS12
+#define NO_PKCS8
+#define WOLFSSL_NO_SHAKE128
+#define WOLFSSL_NO_SHAKE256
+
+/* ---- Random numbers ---------------------------------------------------
+ * wolfSSL's Hash-DRBG is seeded from Win98TLS's entropy pool
+ * (src/w98_entropy.c), which mixes CryptoAPI (when present), timer jitter,
+ * system state, user input events and a persistent seed file. */
+#define HAVE_HASHDRBG
+#define CUSTOM_RAND_GENERATE_SEED w98tls_rng_seed
+#ifndef __ASSEMBLER__
+extern int w98tls_rng_seed(unsigned char *output, unsigned int sz);
+#endif
+
+/* ---- Diagnostics ----------------------------------------------------- */
+/* Keep error strings: they are invaluable when debugging on real hardware.
+ * Define W98TLS_TINY to strip them. */
+#ifdef W98TLS_TINY
+#  define NO_ERROR_STRINGS
+#endif
+
+#endif /* W98TLS_USER_SETTINGS_H */

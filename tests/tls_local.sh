@@ -1,0 +1,174 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# End-to-end TLS tests of a native w98get build against `openssl s_server`
+# on localhost. No internet needed. Exercises: TLS 1.3, TLS 1.2, ECDSA and
+# RSA server keys, chain verification, hostname verification, untrusted CA
+# rejection, expired-certificate (clock) detection, HTTP over TLS.
+#
+# usage: tests/tls_local.sh build/posix/w98get
+set -u
+W98GET=${1:-build/posix/w98get}
+WORK=build/posix/tls-test
+PORT=${TLS_TEST_PORT:-44330}
+PASS=0
+FAIL=0
+mkdir -p "$WORK"
+cd "$WORK" || exit 1
+W98GET=$(cd - >/dev/null; cd "$(dirname "$W98GET")" && pwd)/$(basename "$W98GET")
+
+need() { command -v "$1" >/dev/null 2>&1 || { echo "missing: $1"; exit 1; }; }
+need openssl
+need python3
+
+# ---- Test PKI ------------------------------------------------------------
+cat > ext.cnf <<'EOF'
+[srv]
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:localhost
+[ca]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+EOF
+
+mkca() { # name keyopts
+  openssl req -x509 -new -nodes -newkey "$2" -keyout "$1.key" -out "$1.pem" \
+    -days 3650 -subj "/CN=Win98TLS Test $1" -extensions ca -config ext.cnf \
+    >/dev/null 2>&1 \
+    || openssl req -x509 -new -nodes -newkey "$2" -keyout "$1.key" -out "$1.pem" \
+       -days 3650 -subj "/CN=Win98TLS Test $1" \
+       -addext basicConstraints=critical,CA:TRUE \
+       -addext keyUsage=critical,keyCertSign,cRLSign >/dev/null 2>&1
+}
+mksrv() { # name ca keyopts days
+  openssl req -new -nodes -newkey "$3" -keyout "$1.key" -out "$1.csr" \
+    -subj "/CN=localhost" >/dev/null 2>&1
+  openssl x509 -req -in "$1.csr" -CA "$2.pem" -CAkey "$2.key" -CAcreateserial \
+    -out "$1.pem" -days "$4" -extfile ext.cnf -extensions srv >/dev/null 2>&1
+}
+
+if [ ! -f ca_ec.pem ]; then
+  openssl ecparam -name prime256v1 -out p256.param >/dev/null 2>&1
+  mkca ca_ec "ec:p256.param"
+  mkca ca_rsa "rsa:2048"
+  mkca ca_other "ec:p256.param"
+  mksrv srv_ec ca_ec "ec:p256.param" 365
+  mksrv srv_rsa ca_rsa "rsa:2048" 365
+fi
+# An already-expired server certificate (valid 2001-2002) for the clock test.
+if [ ! -f srv_old.pem ]; then
+  openssl req -new -nodes -newkey ec:p256.param -keyout srv_old.key -out srv_old.csr \
+    -subj "/CN=localhost" >/dev/null 2>&1
+  if openssl x509 -help 2>&1 | grep -q -- '-not_before'; then
+    openssl x509 -req -in srv_old.csr -CA ca_ec.pem -CAkey ca_ec.key -CAcreateserial \
+      -out srv_old.pem -not_before 20010101000000Z -not_after 20020101000000Z \
+      -extfile ext.cnf -extensions srv >/dev/null 2>&1
+  else
+    # Older openssl: use `openssl ca` with explicit dates.
+    mkdir -p ca_db && : > ca_db/index.txt && echo 01 > ca_db/serial
+    cat > ca.cnf <<EOF
+[ca]
+default_ca=d
+[d]
+database=ca_db/index.txt
+serial=ca_db/serial
+new_certs_dir=ca_db
+default_md=sha256
+policy=p
+[p]
+commonName=supplied
+EOF
+    openssl ca -batch -config ca.cnf -cert ca_ec.pem -keyfile ca_ec.key \
+      -in srv_old.csr -out srv_old.pem -startdate 20010101000000Z \
+      -enddate 20020101000000Z -extfile ext.cnf -extensions srv >/dev/null 2>&1
+  fi
+fi
+echo "Win98TLS says hello over TLS" > index.html  # served by s_server -WWW
+
+# ---- Helpers -------------------------------------------------------------
+SERVER_PID=
+start_server() { # cert key extra-args...
+  cert=$1; key=$2; shift 2
+  openssl s_server -accept "$PORT" -cert "$cert" -key "$key" -WWW -quiet "$@" \
+    >server.log 2>&1 &
+  SERVER_PID=$!
+  i=0
+  while [ $i -lt 50 ]; do
+    if python3 -c "import socket,sys; socket.create_connection(('127.0.0.1',$PORT),0.2)" 2>/dev/null; then break; fi
+    sleep 0.1; i=$((i + 1))
+  done
+  sleep 0.3
+}
+stop_server() { [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; SERVER_PID=; }
+trap stop_server EXIT
+
+expect() { # description expected-exit grep-pattern command...
+  desc=$1; want=$2; pat=$3; shift 3
+  out=$("$@" 2>&1); got=$?
+  if [ "$got" -eq "$want" ] && printf '%s' "$out" | grep -q -- "$pat"; then
+    PASS=$((PASS + 1)); echo "ok   - $desc"
+  else
+    FAIL=$((FAIL + 1)); echo "FAIL - $desc (exit $got, wanted $want)"; printf '%s\n' "$out" | sed 's/^/       /'
+  fi
+}
+
+URL=https://localhost:$PORT/index.html
+G="$W98GET --seed seed.rnd"
+
+# ---- Tests ---------------------------------------------------------------
+start_server srv_ec.pem srv_ec.key
+expect "TLS 1.3 ECDSA, trusted CA"     0 "TLSv1.3" $G -v --ca-only --ca ca_ec.pem "$URL"
+expect "body delivered"                0 "Win98TLS says hello" $G --ca-only --ca ca_ec.pem "$URL"
+expect "TLS 1.2 forced"                0 "TLSv1.2" $G -v --tls12 --ca-only --ca ca_ec.pem "$URL"
+expect "untrusted CA rejected"         2 "not trusted" $G --ca-only --ca ca_other.pem "$URL"
+expect "built-in roots don't trust it" 2 "not trusted" $G "$URL"
+expect "hostname mismatch rejected"    2 "not trusted\|match" $G --ca-only --ca ca_ec.pem "https://127.0.0.1:$PORT/index.html"
+expect "insecure mode connects"        0 "Win98TLS says hello" $G --insecure "https://127.0.0.1:$PORT/index.html"
+expect "benchmark mode"                0 "avg" $G --bench 3 --ca-only --ca ca_ec.pem "$URL"
+stop_server
+
+start_server srv_rsa.pem srv_rsa.key
+expect "TLS 1.3 RSA (PSS signatures)"  0 "TLSv1.3" $G -v --ca-only --ca ca_rsa.pem "$URL"
+expect "TLS 1.2 RSA"                   0 "TLSv1.2" $G -v --tls12 --ca-only --ca ca_rsa.pem "$URL"
+stop_server
+
+start_server srv_ec.pem srv_ec.key -tls1_2
+expect "negotiates down to TLS 1.2"    0 "TLSv1.2" $G -v --ca-only --ca ca_ec.pem "$URL"
+expect "--tls13 refuses a 1.2 server"  2 "handshake" $G --tls13 --ca-only --ca ca_ec.pem "$URL"
+stop_server
+
+if [ -s srv_old.pem ]; then
+  start_server srv_old.pem srv_old.key
+  expect "expired cert -> clock hint"  2 "clock" $G --ca-only --ca ca_ec.pem "$URL"
+  stop_server
+fi
+
+# HTTP features over TLS, against a Python HTTPS server.
+HERE_TESTS=$(cd "$(dirname "$W98GET")/../../tests" && pwd)
+python3 "$HERE_TESTS/https_server.py" srv_ec.pem srv_ec.key "$PORT" >py.log 2>&1 &
+SERVER_PID=$!
+i=0
+while [ $i -lt 50 ]; do
+  python3 -c "import socket; socket.create_connection(('127.0.0.1',$PORT),0.2)" 2>/dev/null && break
+  sleep 0.1; i=$((i + 1))
+done
+B=https://localhost:$PORT
+expect "HEAD request"                  0 "HTTP/1.1 200" $G -I --ca-only --ca ca_ec.pem "$B/hello"
+expect "chunked body over TLS"         0 "chunked transfer over TLS works" $G --ca-only --ca ca_ec.pem "$B/chunked"
+expect "404 gives HTTP exit code"      3 "" $G --ca-only --ca ca_ec.pem "$B/missing"
+rm -f big.bin
+expect "1 MiB download"                0 "1048576 body bytes" $G -v -o big.bin --ca-only --ca ca_ec.pem "$B/big"
+WANT=$(grep 'big sha256' py.log | awk '{print $3}')
+GOT=$(python3 -c "import hashlib,sys; print(hashlib.sha256(open('big.bin','rb').read()).hexdigest())" 2>/dev/null)
+if [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]; then PASS=$((PASS + 1)); echo "ok   - 1 MiB download is byte-exact"
+else FAIL=$((FAIL + 1)); echo "FAIL - 1 MiB download corrupted ($GOT vs $WANT)"; fi
+stop_server
+
+expect "connection refused"            2 "connect" $G --ca-only --ca ca_ec.pem "https://127.0.0.1:1/"
+
+echo
+echo "TLS tests: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

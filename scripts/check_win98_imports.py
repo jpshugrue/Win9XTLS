@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Check that a Win32 .exe/.dll only imports things Windows 98 SE provides.
+
+Modern toolchains quietly link against APIs that did not exist in 1999.
+The program then fails on Windows 98 with "The ... file is linked to missing
+export ..." before main() even runs. This script reads the PE import table
+and flags:
+
+  ERROR    DLLs that do not exist on Windows 98 (UCRT, api-ms-win-*, bcrypt,
+           libwinpthread, ...) and functions known to be XP-or-later.
+  WARNING  Unicode ("...W") functions from KERNEL32/USER32/GDI32/ADVAPI32,
+           which are mostly unimplemented stubs on Windows 9x.
+
+It is a denylist, so passing it is necessary but not sufficient: always run
+the result on Windows 98 (86Box/UTM) too. Pure standard library.
+
+usage: check_win98_imports.py FILE.exe [FILE.dll ...]   (exit 1 on errors)
+"""
+import struct
+import sys
+
+BAD_DLLS = {
+    "ucrtbase.dll", "vcruntime140.dll", "msvcp140.dll", "bcrypt.dll",
+    "ncrypt.dll", "libwinpthread-1.dll", "dbghelp.dll", "kernelbase.dll",
+    "libgcc_s_dw2-1.dll", "libstdc++-6.dll",
+}
+BAD_DLL_PREFIXES = ("api-ms-win-", "ext-ms-win-", "msvcr1", "msvcr7",
+                    "msvcr8", "msvcr9", "vcruntime", "msvcp")
+
+# Functions that do not exist in the Windows 98 SE system DLLs.
+BAD_FUNCS = {
+    "ws2_32.dll": {
+        "getaddrinfo", "freeaddrinfo", "getnameinfo", "GetAddrInfoW",
+        "FreeAddrInfoW", "inet_pton", "inet_ntop", "InetPtonA", "InetNtopA",
+        "WSAPoll", "WSAConnectByNameA", "WSAConnectByList",
+    },
+    "kernel32.dll": {
+        "GetTickCount64", "InitializeCriticalSectionEx", "InitOnceExecuteOnce",
+        "InitOnceBeginInitialize", "InitOnceComplete",
+        "InitializeSRWLock", "AcquireSRWLockExclusive", "AcquireSRWLockShared",
+        "ReleaseSRWLockExclusive", "ReleaseSRWLockShared",
+        "InitializeConditionVariable", "SleepConditionVariableCS",
+        "WakeConditionVariable", "WakeAllConditionVariable",
+        "GetSystemTimePreciseAsFileTime", "CreateEventExA", "CreateEventExW",
+        "CreateMutexExA", "CreateSemaphoreExA", "GetNativeSystemInfo",
+        "InterlockedCompareExchange64", "FlsAlloc", "FlsGetValue",
+        "FlsSetValue", "FlsFree", "GetCurrentProcessorNumber",
+        "SetFilePointerEx", "GetFileSizeEx", "GetModuleHandleExA",
+        "GetModuleHandleExW", "AddVectoredExceptionHandler",
+        "RemoveVectoredExceptionHandler", "GetLogicalProcessorInformation",
+        "GetProcessId", "GetThreadId", "WTSGetActiveConsoleSessionId",
+        "QueryFullProcessImageNameA", "K32GetModuleInformation",
+        "GetFileInformationByHandleEx", "SetThreadStackGuarantee",
+        "CreateSymbolicLinkA", "GetFinalPathNameByHandleA",
+        "LocaleNameToLCID", "GetUserDefaultLocaleName",
+        "AttachConsole", "GetConsoleWindow",
+        "SwitchToThread", "GetSystemWindowsDirectoryA",
+        "CreateHardLinkA", "FindFirstFileExA", "GetVolumePathNameA",
+        "TzSpecificLocalTimeToSystemTime", "SystemTimeToTzSpecificLocalTime",
+    },
+    "advapi32.dll": {
+        "SystemFunction036",          # RtlGenRandom, XP+
+        "CryptAcquireContextW",       # Unicode CryptoAPI: stubs on 9x
+        "RegGetValueA", "RegGetValueW", "EventRegister", "EventWrite",
+        "EventUnregister",
+    },
+    "msvcrt.dll": {
+        # Windows 98 ships MSVCRT 6.0; later runtime additions are missing.
+        "__mb_cur_max_func", "___mb_cur_max_func", "__iob_func", "_time64",
+        "_localtime64", "_gmtime64", "_mktime64", "_mkgmtime", "_mkgmtime64",
+        "_ftime64", "_fstat64", "_stat64", "_wstat64", "_ctime64",
+        "_difftime64", "_fseeki64", "_ftelli64", "_strtoi64", "_strtoui64",
+        "_wcstoi64", "__acrt_iob_func", "_get_output_format",
+        "_set_output_format", "strtoull", "strtoll", "_snprintf_s",
+        "sprintf_s", "strcpy_s", "strcat_s", "memcpy_s", "_vsnprintf_s",
+        "vsnprintf", "snprintf", "_aligned_malloc", "_aligned_free",
+        "___lc_codepage_func", "__lconv_init", "_initterm_e",
+        "_configthreadlocale", "_lock_file", "_unlock_file",
+    },
+}
+# "W" functions that do work on Windows 9x (a short, well-known list).
+OK_WIDE = {
+    "MultiByteToWideChar", "WideCharToMultiByte", "lstrlenW", "MessageBoxW",
+    "MessageBoxExW", "TextOutW", "ExtTextOutW", "GetTextExtentPoint32W",
+    "GetTextExtentPointW", "GetCharWidthW", "EnumResourceLanguagesW",
+    "FindResourceW", "FindResourceExW", "GetCommandLineW", "lstrcpyW",
+    "lstrcatW", "GetStringTypeW", "GetStringTypeExW", "LCMapStringW",
+    "CompareStringW",
+}
+WIDE_DLLS = {"kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll",
+             "shell32.dll", "comdlg32.dll"}
+
+
+class PEError(Exception):
+    pass
+
+
+def read_imports(data):
+    """Return {dll_lower: [function names or '#ordinal']} for a PE32 file."""
+    if data[:2] != b"MZ":
+        raise PEError("not an MZ executable")
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise PEError("no PE signature")
+    machine, nsect, _, _, _, opt_size, _ = struct.unpack_from("<HHIIIHH", data, pe + 4)
+    if machine != 0x14C:
+        raise PEError("not an i386 image (machine 0x%x)" % machine)
+    opt = pe + 24
+    magic = struct.unpack_from("<H", data, opt)[0]
+    if magic != 0x10B:
+        raise PEError("not a PE32 (32-bit) image")
+    num_dirs = struct.unpack_from("<I", data, opt + 92)[0]
+    if num_dirs < 2:
+        return {}
+    imp_rva, _ = struct.unpack_from("<II", data, opt + 96 + 8)
+    sections = []
+    sh = opt + opt_size
+    for i in range(nsect):
+        _, vsize, vaddr, rsize, rptr = struct.unpack_from("<8sIIII", data, sh + 40 * i)
+        sections.append((vaddr, max(vsize, rsize), rptr))
+
+    def off(rva):
+        for vaddr, size, rptr in sections:
+            if vaddr <= rva < vaddr + size:
+                return rva - vaddr + rptr
+        raise PEError("RVA 0x%x not in any section" % rva)
+
+    def cstr(o):
+        end = data.index(b"\0", o)
+        return data[o:end].decode("latin-1")
+
+    result = {}
+    if imp_rva == 0:
+        return result
+    d = off(imp_rva)
+    while True:
+        oft, _, _, name_rva, ft = struct.unpack_from("<IIIII", data, d)
+        if name_rva == 0 and oft == 0 and ft == 0:
+            break
+        dll = cstr(off(name_rva)).lower()
+        funcs = result.setdefault(dll, [])
+        t = off(oft or ft)
+        while True:
+            entry = struct.unpack_from("<I", data, t)[0]
+            if entry == 0:
+                break
+            if entry & 0x80000000:
+                funcs.append("#%d" % (entry & 0xFFFF))
+            else:
+                funcs.append(cstr(off(entry) + 2))
+            t += 4
+        d += 20
+    return result
+
+
+def check(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    imports = read_imports(data)
+    errors, warnings = [], []
+    for dll, funcs in sorted(imports.items()):
+        if dll in BAD_DLLS or dll.startswith(BAD_DLL_PREFIXES):
+            errors.append("%s: DLL not present on Windows 98" % dll)
+        bad = BAD_FUNCS.get(dll, set())
+        for fn in funcs:
+            if fn in bad:
+                errors.append("%s!%s: not available on Windows 98" % (dll, fn))
+            elif (dll in WIDE_DLLS and fn.endswith("W") and fn not in OK_WIDE
+                  and len(fn) > 1 and fn[-2].islower()):
+                warnings.append("%s!%s: Unicode API, usually a stub on Win9x" % (dll, fn))
+    return imports, errors, warnings
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    rc = 0
+    for path in argv[1:]:
+        try:
+            imports, errors, warnings = check(path)
+        except (OSError, PEError, struct.error, ValueError) as e:
+            print("%s: cannot read imports: %s" % (path, e))
+            rc = 1
+            continue
+        total = sum(len(v) for v in imports.values())
+        print("%s: %d functions from %d DLLs" % (path, total, len(imports)))
+        for dll, funcs in sorted(imports.items()):
+            print("  %-14s %3d  %s" % (dll, len(funcs), ", ".join(sorted(funcs)[:6]) +
+                                       (" ..." if len(funcs) > 6 else "")))
+        for w in warnings:
+            print("  WARNING", w)
+        for e in errors:
+            print("  ERROR  ", e)
+        if errors:
+            rc = 1
+        else:
+            print("  OK: no known Windows 98 incompatibilities")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
