@@ -94,3 +94,18 @@ Things to record for each emulator and for real hardware:
 - **Handshake time:** from `--bench` (86Box with a period CPU).
 - **Errors:** any "linked to missing export" loader errors.
   `check-imports` should have caught them, so report them as bugs.
+
+## 5. Getting files and text back to the Mac
+
+86Box has no shared clipboard or shared folders. Two ways out:
+
+- **Network upload (easiest):** run `python3 scripts/receive_files.py` on the
+  Mac, then in the guest's Internet Explorer open `http://10.0.2.2:8099/`.
+  Upload a file (for example `C:\W9XTLS\RESULTS.TXT`) or paste text. It lands
+  in `build/received/`. Stop the script with Ctrl-C when done.
+- **Floppy image:** Media → Floppy 1 → New image… (1.44 MB), format it in
+  Windows, copy files to A:, eject it in 86Box, then on the Mac:
+  `hdiutil attach -imagekey diskimage-class=CRawDiskImage xfer.img`.
+
+For screenshots, 86Box's **Action → Take screenshot** saves a PNG in the
+machine's folder.
