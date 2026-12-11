@@ -17,6 +17,15 @@
 #define W98TLS_USER_SETTINGS_H
 
 /* ---- Platform -------------------------------------------------------- */
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX                 /* windows.h min/max macros clash with wolfSSL */
+#endif
+#if defined(__WATCOMC__)
+/* Open Watcom's <stdlib.h> always defines min()/max() macros; tell wolfSSL
+ * to use them rather than declare functions with the same names. */
+#define WOLFSSL_HAVE_MIN
+#define WOLFSSL_HAVE_MAX
+#endif
 #define SINGLE_THREADED          /* no mutex / atomic API use               */
 #define NO_FILESYSTEM            /* CAs are loaded from memory              */
 #define WOLFSSL_USER_IO          /* we install recv/send callbacks          */
@@ -24,6 +33,9 @@
 #define NO_MAIN_DRIVER
 #define WOLFSSL_IGNORE_FILE_WARN /* lets the Makefile glob all .c files     */
 #define NO_WOLFSSL_SERVER        /* client only: smaller, fewer code paths  */
+#define USER_TICKS               /* LowResTimer() comes from the platform
+                                    layer (wolfSSL's Windows version needs
+                                    headers this lean profile never pulls in) */
 
 /* ---- Protocol -------------------------------------------------------- */
 #define WOLFSSL_TLS13
@@ -63,6 +75,7 @@
 #define WOLFSSL_HAVE_SP_ECC
 #define WOLFSSL_SP_384
 #define SP_INT_BITS 4096         /* 4096-bit RSA roots exist in the wild    */
+#define WOLFSSL_SP_NO_DYN_STACK  /* no C99 VLAs: Open Watcom lacks them     */
 
 /* ---- Things we never need ------------------------------------------- */
 #define NO_DSA

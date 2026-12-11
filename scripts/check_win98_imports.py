@@ -87,6 +87,9 @@ OK_WIDE = {
     "FindResourceW", "FindResourceExW", "GetCommandLineW", "lstrcpyW",
     "lstrcatW", "GetStringTypeW", "GetStringTypeExW", "LCMapStringW",
     "CompareStringW",
+    # Imported by the Open Watcom C runtime. Win9x KERNEL32 exports it (as a
+    # stub), so it does not stop the program from loading.
+    "GetModuleFileNameW",
 }
 WIDE_DLLS = {"kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll",
              "shell32.dll", "comdlg32.dll"}

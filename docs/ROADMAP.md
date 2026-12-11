@@ -8,6 +8,7 @@
 - [x] Fail-closed host name and IP verification
 - [x] HTTP/1.1 client, SNTP clock check, `W98GET` tool
 - [x] Unit and end-to-end tests natively; Win98 import checker
+- [x] Open Watcom v2 cross-build of `W98GET.EXE`; imports are all Win95-era
 
 ## 0.2: proven on Windows 98
 - [ ] Open Watcom build runs on 86Box (Pentium-class) and UTM

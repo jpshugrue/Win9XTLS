@@ -208,6 +208,11 @@ long w98p_unix_time(void)
     return (long)time(NULL);
 }
 
+unsigned int LowResTimer(void)
+{
+    return (unsigned int)(GetTickCount() / 1000UL);
+}
+
 /* RDTSC exists on Pentium and later. Windows 98 runs on a 486, where RDTSC
  * is an illegal instruction, so only use it when the OS says it is there.
  * IsProcessorFeaturePresent is looked up dynamically: its absence simply

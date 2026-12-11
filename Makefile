@@ -70,11 +70,13 @@ else ifeq ($(TARGET),watcom)
   # -bnt: Win32 console target (runs on Win95/98/ME and NT).
   # -march=i586: Pentium code generation; use i486 for 486 machines.
   CFLAGS   ?= -O2
-  CFLAGS   += -bnt -march=i586 -std=c99 -Wall -fno-short-enum
+  # -wcd=202: silence "defined but not referenced" for wolfSSL's static
+  # inline helpers in headers (hundreds of lines of noise otherwise).
+  CFLAGS   += -bnt -march=i586 -std=c99 -Wall -fno-short-enum -Wc,-wcd=202
   PLAT_SRC := src/platform_win32.c
   EXE      := .exe
   LIBFILE  := $(OUT)/w98tls.lib
-  LDLIBS   := -lws2_32 -ladvapi32 -luser32 -lkernel32
+  LDLIBS   := ws2_32.lib advapi32.lib user32.lib kernel32.lib
   OBJEXT   := obj
   ARCHIVE   = rm -f $@ && wlib -q -n -b $@ $(addprefix +,$^)
   LINK      = $(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)

@@ -178,6 +178,11 @@ long w98p_unix_time(void)
     return (long)time(NULL);
 }
 
+unsigned int LowResTimer(void)
+{
+    return (unsigned int)time(NULL);
+}
+
 unsigned long w98p_hires_counter(void)
 {
     struct timeval tv;

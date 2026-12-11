@@ -10,9 +10,14 @@ Option A: build from source (about 30–60 minutes, needs Xcode command-line too
 ```sh
 git clone --depth 1 https://github.com/open-watcom/open-watcom-v2 ~/src/open-watcom-v2
 cd ~/src/open-watcom-v2
-./build.sh && ./build.sh rel          # binaries land in ./rel
+./build.sh ; ./build.sh rel           # binaries land in ./rel
 sudo cp -R rel /opt/watcom
 ```
+
+If `./build.sh` ends with an error about DOSBox or `wgml`, only the
+documentation and help files failed. The compilers, linker and Win32
+libraries are already built, so run `./build.sh rel` anyway. (This is what
+happened when Win98TLS's own Watcom build was first verified.)
 
 Option B: use a prebuilt snapshot from the project's GitHub releases page, if
 one is published for your Mac's architecture.

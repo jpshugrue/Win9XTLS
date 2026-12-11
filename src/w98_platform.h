@@ -63,6 +63,9 @@ unsigned w98p_entropy_os(void);     /* CryptGenRandom / /dev/urandom        */
 unsigned w98p_entropy_system(void); /* process, memory, disk, cursor state  */
 unsigned w98p_entropy_jitter(unsigned samples); /* high-res timer jitter    */
 
+/* wolfSSL hook (USER_TICKS): seconds counter, need not match the epoch. */
+unsigned int LowResTimer(void);
+
 /* High-resolution counter for jitter sampling (RDTSC or QPC when present). */
 unsigned long w98p_hires_counter(void);
 

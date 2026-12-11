@@ -15,6 +15,8 @@
  *     --bench N    perform N handshakes and report timings, no request
  *     --time [SRV] check the system clock against an SNTP server and exit
  *     --list-cas   list built-in root certificates and exit
+ *     --diag-stdout  send diagnostics to stdout (COMMAND.COM cannot
+ *                  redirect stderr, so batch files need this)
  *
  * Exit status: 0 success, 1 usage, 2 TLS/connect error, 3 HTTP error,
  * 4 clock check failed or clock off by more than 5 minutes.
@@ -30,6 +32,8 @@
 #include "w98_ca_bundle.h"
 
 #define MAX_HDRS 8
+
+static FILE *g_diag;   /* diagnostics stream: stderr unless --diag-stdout */
 
 static int io_read(void *c, void *buf, int len)
 {
@@ -48,11 +52,11 @@ static int body_to_file(void *user, const char *data, int len)
 
 static void usage(void)
 {
-    fprintf(stderr,
+    fprintf(g_diag,
         "W98GET %s (wolfSSL %s) - HTTPS for Windows 98\n"
         "usage: W98GET [-o FILE] [-I] [-v] [-H \"K: V\"] [--tls12|--tls13]\n"
         "              [--ca FILE] [--ca-only] [--insecure] [--seed FILE]\n"
-        "              [--bench N] URL\n"
+        "              [--bench N] [--diag-stdout] URL\n"
         "       W98GET --time [SERVER]\n"
         "       W98GET --list-cas\n",
         w98tls_version(), w98tls_wolfssl_version());
@@ -64,13 +68,13 @@ static int do_time(const char *server)
     int r;
     if (w98tls_global_init(NULL) != W98TLS_OK) {
         /* SNTP needs only the network layer, but global_init sets it up. */
-        fprintf(stderr, "init failed: %s\n", w98tls_last_error_detail());
+        fprintf(g_diag, "init failed: %s\n", w98tls_last_error_detail());
         return 4;
     }
     r = w98sntp_query(server, 0, 5000, &srv, &off);
     w98tls_global_cleanup();
     if (r != W98SNTP_OK) {
-        fprintf(stderr, "clock check failed: %s\n", w98sntp_strerror(r));
+        fprintf(g_diag, "clock check failed: %s\n", w98sntp_strerror(r));
         return 4;
     }
     printf("server time (unix): %ld\nlocal clock offset: %+ld s (%s)\n",
@@ -101,20 +105,24 @@ int main(int argc, char **argv)
     int bench = 0, err, rc = 0;
     FILE *out = stdout;
 
+    g_diag = stderr;
     w98tls_options_default(&opt);
+    for (i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--diag-stdout")) g_diag = stdout;
+    }
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (!strcmp(a, "-o") && i + 1 < argc) out_path = argv[++i];
         else if (!strcmp(a, "-I")) head = 1;
         else if (!strcmp(a, "-v")) verbose = 1;
         else if (!strcmp(a, "-H") && i + 1 < argc) {
-            if (n_hdr == MAX_HDRS) { fprintf(stderr, "too many -H\n"); return 1; }
+            if (n_hdr == MAX_HDRS) { fprintf(g_diag, "too many -H\n"); return 1; }
             hdrs[n_hdr++] = argv[++i];
         }
         else if (!strcmp(a, "--tls12")) { opt.min_version = W98TLS_TLS12; opt.max_version = W98TLS_TLS12; }
         else if (!strcmp(a, "--tls13")) { opt.min_version = W98TLS_TLS13; opt.max_version = W98TLS_TLS13; }
         else if (!strcmp(a, "--ca") && i + 1 < argc) {
-            if (n_ca == 8) { fprintf(stderr, "too many --ca\n"); return 1; }
+            if (n_ca == 8) { fprintf(g_diag, "too many --ca\n"); return 1; }
             ca_files[n_ca++] = argv[++i];
         }
         else if (!strcmp(a, "--ca-only")) ca_only = 1;
@@ -123,6 +131,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--bench") && i + 1 < argc) bench = atoi(argv[++i]);
         else if (!strcmp(a, "--time"))
             return do_time(i + 1 < argc ? argv[i + 1] : NULL);
+        else if (!strcmp(a, "--diag-stdout")) { /* handled above */ }
         else if (!strcmp(a, "--list-cas")) {
             unsigned k;
             printf("%u built-in roots (generated %s):\n",
@@ -138,7 +147,7 @@ int main(int argc, char **argv)
     if (w98http_parse_url(url, scheme, sizeof(scheme), host, sizeof(host),
                           &port, path, sizeof(path)) != 0 ||
         strcmp(scheme, "https") != 0) {
-        fprintf(stderr, "only https:// URLs are supported\n");
+        fprintf(g_diag, "only https:// URLs are supported\n");
         return 1;
     }
     opt.no_builtin_cas = ca_only;
@@ -146,29 +155,29 @@ int main(int argc, char **argv)
 
     err = w98tls_global_init(seed);
     if (err != W98TLS_OK) {
-        fprintf(stderr, "init: %s (%s)\n", w98tls_strerror(err),
+        fprintf(g_diag, "init: %s (%s)\n", w98tls_strerror(err),
                 w98tls_last_error_detail());
         return 2;
     }
     if (verbose)
-        fprintf(stderr, "* Win98TLS %s, wolfSSL %s, entropy %u bits, %u built-in roots\n",
+        fprintf(g_diag, "* Win98TLS %s, wolfSSL %s, entropy %u bits, %u built-in roots\n",
                 w98tls_version(), w98tls_wolfssl_version(),
                 w98_entropy_bits(), w98tls_builtin_ca_count());
 
     ctx = w98tls_ctx_new(&opt);
     if (ctx == NULL) {
-        fprintf(stderr, "context: %s\n", w98tls_last_error_detail());
+        fprintf(g_diag, "context: %s\n", w98tls_last_error_detail());
         w98tls_global_cleanup();
         return 2;
     }
     for (i = 0; i < n_ca; i++) {
         int r = w98tls_ctx_add_ca_file(ctx, ca_files[i]);
         if (r < 0) {
-            fprintf(stderr, "--ca %s: %s (%s)\n", ca_files[i],
+            fprintf(g_diag, "--ca %s: %s (%s)\n", ca_files[i],
                     w98tls_strerror(r), w98tls_last_error_detail());
             rc = 2; goto done;
         }
-        if (verbose) fprintf(stderr, "* loaded %d CA cert(s) from %s\n", r, ca_files[i]);
+        if (verbose) fprintf(g_diag, "* loaded %d CA cert(s) from %s\n", r, ca_files[i]);
     }
 
     if (bench > 0) {
@@ -178,7 +187,7 @@ int main(int argc, char **argv)
             unsigned long ms;
             conn = w98tls_connect(ctx, host, port, &err);
             if (conn == NULL) {
-                fprintf(stderr, "handshake %d: %s (%s)\n", k + 1,
+                fprintf(g_diag, "handshake %d: %s (%s)\n", k + 1,
                         w98tls_strerror(err), w98tls_last_error_detail());
                 rc = 2; goto done;
             }
@@ -197,12 +206,12 @@ int main(int argc, char **argv)
 
     conn = w98tls_connect(ctx, host, port, &err);
     if (conn == NULL) {
-        fprintf(stderr, "connect %s:%u: %s\n  %s\n", host, (unsigned)port,
+        fprintf(g_diag, "connect %s:%u: %s\n  %s\n", host, (unsigned)port,
                 w98tls_strerror(err), w98tls_last_error_detail());
         rc = 2; goto done;
     }
     if (verbose)
-        fprintf(stderr, "* %s %s, handshake %lu ms\n", w98tls_conn_version(conn),
+        fprintf(g_diag, "* %s %s, handshake %lu ms\n", w98tls_conn_version(conn),
                 w98tls_conn_cipher(conn), w98tls_conn_handshake_ms(conn));
 
     /* Extra headers: -H values plus Connection: close. */
@@ -230,19 +239,19 @@ int main(int argc, char **argv)
     if (out != stdout) fclose(out);
 
     if (err != W98HTTP_OK) {
-        fprintf(stderr, "HTTP: %s\n", w98http_strerror(err));
+        fprintf(g_diag, "HTTP: %s\n", w98http_strerror(err));
         rc = 3; goto done;
     }
     if (head || verbose) {
-        fprintf(head ? stdout : stderr,
+        fprintf(head ? stdout : g_diag,
                 "%sHTTP/1.%d %d %s\n%scontent-type: %s\n%scontent-length: %ld\n",
                 head ? "" : "* ", resp.http_minor, resp.status, resp.reason,
                 head ? "" : "* ", resp.content_type,
                 head ? "" : "* ", resp.content_length);
         if (resp.location[0])
-            fprintf(head ? stdout : stderr, "%slocation: %s\n",
+            fprintf(head ? stdout : g_diag, "%slocation: %s\n",
                     head ? "" : "* ", resp.location);
-        if (!head) fprintf(stderr, "* %ld body bytes\n", resp.body_bytes);
+        if (!head) fprintf(g_diag, "* %ld body bytes\n", resp.body_bytes);
     }
     if (resp.status >= 400) rc = 3;
 

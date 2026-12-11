@@ -28,15 +28,16 @@ w98tls_global_cleanup();
 
 ## Status
 
-Version 0.1. The core works and is tested natively; it hasn't been run on
-Windows 98 yet.
+Version 0.1. The core works and is tested natively, and it cross-compiles to
+a Win32 `.exe`. It hasn't been run on Windows 98 yet.
 
 | What | State |
 |---|---|
-| Native build (macOS/Linux) against wolfSSL 5.9.4 | builds without warnings |
+| Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
 | End-to-end TLS tests against local OpenSSL / Python servers | 19/19 passing |
-| Open Watcom cross-build to a Win32 `.exe` | see `docs/WIN98_TESTING.md` |
+| Open Watcom v2 cross-build → `W98GET.EXE` (~760 KB) | builds |
+| Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
 | Running on Windows 98 (86Box / UTM / real hardware) | **next step** |
 
 The local TLS tests cover:
