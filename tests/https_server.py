@@ -5,6 +5,7 @@
   /hello     short text, Content-Length
   /chunked   chunked transfer-encoding in several pieces
   /big       1 MiB of deterministic bytes (sha256 printed at startup)
+  /longheader  an ~8 KB Content-Security-Policy header
   HEAD works on all of them.
 
 usage: https_server.py CERT KEY PORT
@@ -47,6 +48,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/chunked":
             self._send(b"chunked transfer over TLS works on Win9XTLS\n",
                        chunked=True, head=head)
+        elif self.path == "/longheader":
+            self.send_response(200)
+            # letsencrypt.org-style multi-KB security header.
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; " + "img-src https://x.example; " * 300)
+            self.send_header("Content-Length", "13")
+            self.end_headers()
+            if not head:
+                self.wfile.write(b"long headers\n")
         elif self.path == "/big":
             self._send(BIG, head=head)
         else:

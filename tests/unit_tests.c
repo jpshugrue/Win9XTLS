@@ -269,6 +269,35 @@ static void test_http(void)
     rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokEXTRA", &r, &s, &f);
     CHECK(rc == W9XHTTP_OK && !strcmp(s.data, "ok"));
 
+    /* Very long header lines (big Content-Security-Policy headers, as
+     * letsencrypt.org sends) are truncated, not treated as malformed. */
+    {
+        static char resp[12000];
+        char *p = resp;
+        int k;
+        strcpy(p, "HTTP/1.1 200 OK\r\nContent-Security-Policy: ");
+        p += strlen(p);
+        for (k = 0; k < 9000; k++) *p++ = (char)('a' + k % 26);
+        strcpy(p, "\r\nLocation: https://after.example/long\r\n"
+                  "Content-Length: 3\r\n\r\nabc");
+        rc = run("GET", resp, &r, &s, &f);
+        CHECK(rc == W9XHTTP_OK && r.status == 200 && !strcmp(s.data, "abc"));
+        CHECK(!strcmp(r.location, "https://after.example/long"));
+        CHECK(r.keep_alive == 1);
+    }
+    /* ... but an endless line is still rejected. */
+    {
+        size_t len = 70000 + 64;
+        char *resp = (char *)malloc(len + 1);
+        size_t k;
+        strcpy(resp, "HTTP/1.1 200 OK\r\nX-Junk: ");
+        for (k = strlen(resp); k < len; k++) resp[k] = 'x';
+        resp[len] = '\0';
+        rc = run("GET", resp, &r, &s, &f);
+        CHECK(rc == W9XHTTP_ERR_PROTO);
+        free(resp);
+    }
+
     /* Body callback abort. */
     {
         w9xhttp_io io;

@@ -11,11 +11,16 @@
 - [x] Open Watcom v2 cross-build of `W9XGET.EXE`; imports are all Win95-era
 
 ## 0.2: proven on Windows 9x
-- [ ] Open Watcom build runs on 86Box (Pentium-class) and UTM
-- [ ] Run on Windows 95 OSR2 + Winsock 2 update, Windows 98 SE and Windows ME
-- [ ] Real-world hosts: Wikipedia, Google, Let's Encrypt, Cloudflare-fronted sites
-- [ ] badssl.com negative tests behave on Win9x
-- [ ] Record handshake timings; tune `WOLFSSL_SP_*` / cipher order if needed
+- [x] Open Watcom build runs on Windows 98 SE in 86Box (first run 2026-12-11:
+      TLS 1.3 + ChaCha20, handshakes 355–880 ms, avg 506 ms over 5)
+- [ ] Run on Windows 95 OSR2 + Winsock 2 update and Windows ME
+- [x] Real-world hosts: Wikipedia (TLS 1.3 and 1.2), Google
+- [ ] Let's Encrypt: failed on the first run because of a long response header;
+      fixed in w9x_http.c, re-test pending
+- [ ] Cloudflare-fronted sites
+- [x] badssl.com negative tests behave on Win9x (expired, wrong host, untrusted)
+- [ ] Record handshake timings on a slower (Pentium 200-class) machine; tune
+      `WOLFSSL_SP_*` / cipher order if needed
 - [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence)
 - [ ] MinGW build checked with `check-imports` and run on Win9x
 

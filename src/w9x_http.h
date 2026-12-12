@@ -30,7 +30,7 @@ typedef int (*w9xhttp_body_fn)(void *user, const char *data, int len);
 #define W9XHTTP_ERR_TRUNC  (-3)  /* stream ended before the body did       */
 #define W9XHTTP_ERR_ABORT  (-4)  /* body callback asked to stop            */
 #define W9XHTTP_ERR_ARG    (-5)
-#define W9XHTTP_ERR_TOOBIG (-6)  /* header line longer than the buffer     */
+#define W9XHTTP_ERR_TOOBIG (-6)  /* a response line over 64 KB (garbage)   */
 
 typedef struct w9xhttp_response {
     int  status;                 /* e.g. 200                               */

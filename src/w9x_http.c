@@ -35,26 +35,36 @@ static int rd_fill(reader *r)
     return 1;
 }
 
-/* Read one line (without CRLF) into out. Returns length, or <0. */
+/* Longest line we are willing to skip through before calling the response
+ * malformed. Real servers send headers of several KB (Content-Security-
+ * Policy, Link, Set-Cookie); this only guards against endless garbage. */
+#define MAX_LINE_BYTES 65536L
+
+/* Read one line (without CRLF) into out. Lines longer than cap-1 are
+ * truncated, not rejected: only a few headers matter to us, and they are
+ * short. Returns the stored length, or <0 on error. */
 static int rd_line(reader *r, char *out, int cap)
 {
+    int n = 0;
+    long total = 0;
+
     for (;;) {
-        int i;
+        int i, f;
         for (i = r->pos; i < r->len; i++) {
-            if (r->buf[i] == '\n') {
-                int n = i - r->pos;
-                if (n > 0 && r->buf[i - 1] == '\r') n--;
-                if (n >= cap) return W9XHTTP_ERR_TOOBIG;
-                memcpy(out, r->buf + r->pos, (size_t)n);
-                out[n] = '\0';
+            char ch = r->buf[i];
+            if (ch == '\n') {
                 r->pos = i + 1;
+                if (n > 0 && out[n - 1] == '\r') n--;
+                out[n] = '\0';
                 return n;
             }
+            if (++total > MAX_LINE_BYTES) return W9XHTTP_ERR_TOOBIG;
+            if (n < cap - 1) out[n++] = ch;
         }
-        if (r->len - r->pos >= (int)sizeof(r->buf)) return W9XHTTP_ERR_TOOBIG;
-        i = rd_fill(r);
-        if (i < 0) return W9XHTTP_ERR_IO;
-        if (i == 0) return W9XHTTP_ERR_TRUNC;
+        r->pos = r->len;              /* everything buffered is consumed */
+        f = rd_fill(r);
+        if (f < 0) return W9XHTTP_ERR_IO;
+        if (f == 0) return W9XHTTP_ERR_TRUNC;
     }
 }
 
@@ -306,7 +316,7 @@ const char *w9xhttp_strerror(int err)
     case W9XHTTP_ERR_TRUNC:  return "response truncated";
     case W9XHTTP_ERR_ABORT:  return "aborted by body callback";
     case W9XHTTP_ERR_ARG:    return "invalid argument";
-    case W9XHTTP_ERR_TOOBIG: return "header line too long";
+    case W9XHTTP_ERR_TOOBIG: return "response line longer than 64 KB";
     default:                 return "unknown HTTP error";
     }
 }

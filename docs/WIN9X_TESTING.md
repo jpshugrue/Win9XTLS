@@ -82,7 +82,9 @@ W9XGET -v --tls12 https://en.wikipedia.org/
 W9XGET -v https://www.google.com/
 W9XGET -v https://letsencrypt.org/
 W9XGET --bench 5 https://en.wikipedia.org/
-W9XGET https://expired.badssl.com/              (must FAIL: clock/expired)
+W9XGET https://expired.badssl.com/              (must FAIL; may report "not trusted"
+                                                  because its old chain ends at a root
+                                                  that isn't built in)
 W9XGET https://wrong.host.badssl.com/           (must FAIL: host name)
 W9XGET https://untrusted-root.badssl.com/       (must FAIL: not trusted)
 W9XGET -o EARTH.JSN https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare

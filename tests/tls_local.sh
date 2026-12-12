@@ -158,6 +158,8 @@ done
 B=https://localhost:$PORT
 expect "HEAD request"                  0 "HTTP/1.1 200" $G -I --ca-only --ca ca_ec.pem "$B/hello"
 expect "chunked body over TLS"         0 "chunked transfer over TLS works" $G --ca-only --ca ca_ec.pem "$B/chunked"
+expect "8 KB response header"         0 "long headers" $G --ca-only --ca ca_ec.pem "$B/longheader"
+expect "8 KB header with HEAD (-I)"    0 "HTTP/1.1 200" $G -I --ca-only --ca ca_ec.pem "$B/longheader"
 expect "404 gives HTTP exit code"      3 "" $G --ca-only --ca ca_ec.pem "$B/missing"
 rm -f big.bin
 expect "1 MiB download"                0 "1048576 body bytes" $G -v -o big.bin --ca-only --ca ca_ec.pem "$B/big"
