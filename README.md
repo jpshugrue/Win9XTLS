@@ -50,7 +50,7 @@ a Win32 `.exe`. It hasn't been run on Windows 9x yet.
 | End-to-end TLS tests against local OpenSSL / Python servers | 19/19 passing |
 | Open Watcom v2 cross-build → `W9XGET.EXE` (~760 KB) | builds |
 | Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
-| Windows 98 SE in 86Box: TLS 1.3 to Wikipedia and Google, badssl.com rejections | **working** (~0.5 s handshakes, 530–609 bits entropy) |
+| Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections) | **10/10 passing** (~0.5 s handshakes, 530–609 bits entropy) |
 | Windows 95 and ME | next step |
 
 The local TLS tests cover:

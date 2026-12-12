@@ -14,9 +14,9 @@
 - [x] Open Watcom build runs on Windows 98 SE in 86Box (first run 2026-12-11:
       TLS 1.3 + ChaCha20, handshakes 355–880 ms, avg 506 ms over 5)
 - [ ] Run on Windows 95 OSR2 + Winsock 2 update and Windows ME
-- [x] Real-world hosts: Wikipedia (TLS 1.3 and 1.2), Google
-- [ ] Let's Encrypt: failed on the first run because of a long response header;
-      fixed in w9x_http.c, re-test pending
+- [x] Real-world hosts: Wikipedia (TLS 1.3 and 1.2), Google, Let's Encrypt
+      (first run failed on a long response header; fixed and confirmed on
+      Windows 98 SE in the second run: 10/10 tests passing)
 - [ ] Cloudflare-fronted sites
 - [x] badssl.com negative tests behave on Win9x (expired, wrong host, untrusted)
 - [ ] Record handshake timings on a slower (Pentium 200-class) machine; tune
