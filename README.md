@@ -47,7 +47,8 @@ a Win32 `.exe`. It hasn't been run on Windows 9x yet.
 |---|---|
 | Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
-| End-to-end TLS tests against local OpenSSL / Python servers | 19/19 passing |
+| End-to-end TLS tests against local OpenSSL / Python servers | 21/21 passing |
+| W9XPROXY end-to-end tests (native) | 33/33 passing |
 | Open Watcom v2 cross-build → `W9XGET.EXE` (~760 KB) | builds |
 | Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections) | **10/10 passing** (~0.5 s handshakes, 530–609 bits entropy) |
@@ -69,6 +70,7 @@ scripts/fetch_wolfssl.sh          # adds wolfSSL v5.9.4-stable as a submodule
 make test                         # unit tests (no network needed)
 make                              # native build: build/posix/w9xget
 make tls-test                     # end-to-end TLS tests on localhost
+make proxy-test                   # end-to-end W9XPROXY tests on localhost
 build/posix/w9xget -v https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
 ```
 
@@ -94,6 +96,42 @@ W9XGET --bench 5 https://www.google.com/  time 5 handshakes
 W9XGET --list-cas                       list the built-in roots
 ```
 
+## W9XPROXY: modern HTTPS for programs you can't recompile
+
+`W9XPROXY.EXE` runs on the Windows 9x machine and lets **existing** programs
+(Internet Explorer, Netscape, download managers, anything with an HTTP
+proxy setting) reach today's HTTPS-only sites:
+
+```
+W9XPROXY                      (leave the window open; -q for quiet)
+```
+
+Then in Internet Explorer: **Tools → Internet Options → Connections → LAN
+Settings → Use a proxy server**, address `127.0.0.1`, port `8080`. Type
+addresses with **`http://`**.
+
+- **`http://site/` is fetched as `https://site/`** over TLS 1.3/1.2 with full
+  certificate checks. Links, redirects and `Secure` cookie flags in the
+  response are rewritten, so the browser stays on the proxy.
+- **Explicit ports, IP addresses and dotless intranet names** pass through
+  as plain HTTP.
+- **A bad certificate shows an error page.** It never silently downgrades
+  to plain HTTP. Sites with no HTTPS at all (port 443 closed) fall back to
+  plain HTTP unless you pass `--no-fallback`.
+- **Connections are reused** (up to 8 idle), so a page with many images
+  costs one handshake rather than one per image.
+- **`http://w9xproxy/`** shows a status page.
+
+Limits:
+- **Typing `https://` won't work.** The browser then makes its own outdated
+  TLS connection (a `CONNECT` request), and the proxy answers with a page
+  explaining to use `http://` instead.
+- **Fixing the encryption doesn't make modern pages render.** Many sites
+  need JavaScript and CSS that 1999-era browsers lack, so expect simple and
+  text-oriented sites to work best.
+- **Requests are handled one at a time**, because wolfSSL is built
+  single-threaded for 9x.
+
 ## Layout
 
 ```
@@ -107,6 +145,7 @@ src/w9x_sntp.c          SNTP clock check
 src/ca_bundle_data.c    built-in roots (generated from certs/roots/)
 config/user_settings.h  wolfSSL build profile (TLS 1.3/1.2 client only)
 tools/w9xget.c          command-line client and test harness
+tools/w9xproxy.c        HTTP-to-HTTPS upgrading proxy (W9XPROXY.EXE)
 scripts/                CA bundle, Win9x import checker, ISO, wolfSSL fetch
 tests/                  unit, SNTP, import checker, CA and TLS tests
 docs/                   design, Windows 9x testing workflow, roadmap

@@ -111,3 +111,23 @@ Things to record for each emulator and for real hardware:
 
 For screenshots, 86Box's **Action → Take screenshot** saves a PNG in the
 machine's folder.
+
+## 6. Testing W9XPROXY
+
+1. Copy `W9XPROXY.EXE` to the machine (it is on the same CD image as W9XGET).
+2. In an MS-DOS Prompt, `D:` then `W9XPROXY`. Leave the window open; each
+   request is logged there.
+3. Internet Explorer: **Tools → Internet Options → Connections → LAN
+   Settings**: tick **Use a proxy server**, address `127.0.0.1`, port
+   `8080`. Leave **Bypass proxy server for local addresses** unticked.
+4. Try, typing `http://` (not `https://`):
+   - `http://w9xproxy/`: status page (entropy, handshakes, reused connections)
+   - `http://text.npr.org/` and `http://lite.cnn.com/`: simple text sites
+     served over HTTPS
+   - `http://en.wikipedia.org/wiki/Encarta`: a heavy modern page; expect rough
+     layout, but readable text
+   - `http://info.cern.ch/`: a site with no HTTPS; the log should say
+     `fallback-http`
+   - `http://expired.badssl.com/`: must show the **Certificate problem** page
+5. Note in the W9XPROXY window how long first and repeat requests take
+   (`https` vs `https-reused`).

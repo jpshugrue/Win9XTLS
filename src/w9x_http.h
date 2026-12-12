@@ -33,7 +33,7 @@ typedef int (*w9xhttp_body_fn)(void *user, const char *data, int len);
 #define W9XHTTP_ERR_TOOBIG (-6)  /* a response line over 64 KB (garbage)   */
 
 typedef struct w9xhttp_response {
-    int  status;                 /* e.g. 200                               */
+    int  status;                 /* e.g. 200; 0 if no response arrived     */
     int  http_minor;             /* 0 or 1                                 */
     long content_length;         /* -1 if not given                        */
     int  chunked;
@@ -69,6 +69,29 @@ int w9xhttp_request(const w9xhttp_io *io, const char *method,
 int w9xhttp_parse_url(const char *url, char *scheme, int scheme_cap,
                       char *host, int host_cap, unsigned short *port,
                       char *path, int path_cap);
+
+/* Extended request: optional request body and a header callback.
+ *
+ * The header callback is called once per response header line (as
+ * received, "Name: value", without CRLF) and finally once with line == NULL
+ * when all headers are in (resp then holds status, framing, keep_alive).
+ * Return non-zero to abort. Used by W9XPROXY to forward headers. */
+typedef int (*w9xhttp_header_fn)(void *user, const w9xhttp_response *resp,
+                                 const char *line);
+
+typedef struct w9xhttp_req {
+    const char *method;          /* "GET", "POST", ...                     */
+    const char *host;            /* Host header value                      */
+    const char *path;            /* request target                         */
+    const char *extra_headers;   /* NULL or "Name: value\r\n..."           */
+    const void *body;            /* request body (may be NULL if len <= 0) */
+    long        body_len;        /* -1 = no body and no Content-Length;
+                                    >= 0 adds "Content-Length: n"          */
+} w9xhttp_req;
+
+int w9xhttp_request_ex(const w9xhttp_io *io, const w9xhttp_req *req,
+                       w9xhttp_response *resp, w9xhttp_header_fn hdr,
+                       w9xhttp_body_fn body, void *user);
 
 const char *w9xhttp_strerror(int err);
 

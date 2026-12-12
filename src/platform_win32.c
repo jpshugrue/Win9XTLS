@@ -165,6 +165,59 @@ void w9xp_sock_close(w9xp_sock sk)
     if (sk != W9XP_BAD_SOCK) closesocket((SOCKET)sk);
 }
 
+int w9xp_sock_readable(w9xp_sock sk)
+{
+    fd_set fds;
+    struct timeval tv;
+    int r;
+    FD_ZERO(&fds); FD_SET((SOCKET)sk, &fds);
+    tv.tv_sec = 0; tv.tv_usec = 0;
+    r = select(0, &fds, NULL, NULL, &tv);
+    if (r == SOCKET_ERROR) return W9XP_ERR;
+    return r > 0 ? 1 : 0;
+}
+
+int w9xp_tcp_listen(unsigned long bind_addr_be, unsigned short port,
+                    int backlog, w9xp_sock *out)
+{
+    SOCKET s;
+    struct sockaddr_in sa;
+
+    *out = W9XP_BAD_SOCK;
+    s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return W9XP_ERR;
+    /* No SO_REUSEADDR: on Windows it lets another program steal the port. */
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+    sa.sin_addr.s_addr = bind_addr_be;
+    if (bind(s, (struct sockaddr *)&sa, sizeof(sa)) == SOCKET_ERROR ||
+        listen(s, backlog) == SOCKET_ERROR) {
+        closesocket(s);
+        return W9XP_ERR;
+    }
+    *out = (w9xp_sock)s;
+    return W9XP_OK;
+}
+
+int w9xp_tcp_accept(w9xp_sock ls, unsigned long timeout_ms,
+                    w9xp_sock *out, unsigned long *peer_addr_be)
+{
+    struct sockaddr_in sa;
+    int len = sizeof(sa), r, one = 1;
+    SOCKET c;
+
+    *out = W9XP_BAD_SOCK;
+    r = wait_sock((SOCKET)ls, 0, timeout_ms);
+    if (r != W9XP_OK) return r;
+    c = accept((SOCKET)ls, (struct sockaddr *)&sa, &len);
+    if (c == INVALID_SOCKET) return W9XP_ERR;
+    setsockopt(c, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof(one));
+    if (peer_addr_be) *peer_addr_be = sa.sin_addr.s_addr;
+    *out = (w9xp_sock)c;
+    return W9XP_OK;
+}
+
 int w9xp_udp_open(w9xp_sock *out)
 {
     SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);

@@ -3,6 +3,7 @@
 #
 #   make                      native build (macOS/Linux) for fast testing
 #   make test                 unit tests (no network, no wolfSSL needed)
+#   make proxy-test           end-to-end W9XPROXY tests on localhost
 #   make tls-test             end-to-end TLS 1.2/1.3 tests against a local
 #                             `openssl s_server` (needs wolfSSL fetched)
 #   make TARGET=watcom        Windows 9x build with Open Watcom v2 (owcc)
@@ -11,7 +12,8 @@
 #   make c89check             compile portable sources as strict C89
 #   make cas                  regenerate src/ca_bundle_data.c
 #
-# Outputs go to build/<target>/: libw9xtls.a (or w9xtls.lib) and w9xget[.exe]
+# Outputs go to build/<target>/: libw9xtls.a (or w9xtls.lib), w9xget[.exe]
+# and w9xproxy[.exe]
 
 TARGET      ?= posix
 WOLFSSL_DIR ?= third_party/wolfssl
@@ -89,14 +91,16 @@ ALL_LIB_SRC := $(LIB_SRC) $(PLAT_SRC) $(WOLF_SRC)
 LIB_OBJ     := $(patsubst %.c,$(OBJ)/%.$(OBJEXT),$(ALL_LIB_SRC))
 TOOL_OBJ    := $(OBJ)/tools/w9xget.$(OBJEXT)
 W9XGET      := $(OUT)/w9xget$(EXE)
+PROXY_OBJ   := $(OBJ)/tools/w9xproxy.$(OBJEXT)
+W9XPROXY    := $(OUT)/w9xproxy$(EXE)
 
-.PHONY: all lib tool test unit tls-test c89check check-imports cas clean \
+.PHONY: all lib tool test unit tls-test proxy-test c89check check-imports cas clean \
         wolfssl-check iso
 
-all: wolfssl-check $(W9XGET) $(LIBFILE)
+all: wolfssl-check $(W9XGET) $(W9XPROXY) $(LIBFILE)
 
 lib: wolfssl-check $(LIBFILE)
-tool: wolfssl-check $(W9XGET)
+tool: wolfssl-check $(W9XGET) $(W9XPROXY)
 
 wolfssl-check:
 	@test -f $(WOLFSSL_DIR)/wolfssl/ssl.h || { \
@@ -123,6 +127,10 @@ $(W9XGET): $(TOOL_OBJ) $(LIB_OBJ)
 	@$(if $(Q),echo "  LINK    $@")
 	$(Q)$(LINK)
 
+$(W9XPROXY): $(PROXY_OBJ) $(LIB_OBJ)
+	@$(if $(Q),echo "  LINK    $@")
+	$(Q)$(LINK)
+
 # ---------------------------------------------------------------------------
 # Tests (native only)
 
@@ -146,6 +154,10 @@ tls-test:
 	$(MAKE) TARGET=posix tool
 	sh tests/tls_local.sh build/posix/w9xget
 
+proxy-test:
+	$(MAKE) TARGET=posix tool
+	python3 tests/test_proxy.py build/posix/w9xproxy
+
 c89check:
 	@for f in $(PORTABLE_SRC) src/platform_posix.c; do \
 	  echo "c89: $$f"; \
@@ -153,13 +165,13 @@ c89check:
 	     -Isrc -Iinclude -c -o /dev/null $$f || exit 1; \
 	done
 
-check-imports: $(W9XGET)
-	python3 scripts/check_win9x_imports.py $(W9XGET)
+check-imports: $(W9XGET) $(W9XPROXY)
+	python3 scripts/check_win9x_imports.py $(W9XGET) $(W9XPROXY)
 
 cas:
 	python3 scripts/ca_bundle.py generate
 
-iso: $(W9XGET)
+iso: $(W9XGET) $(W9XPROXY)
 	sh scripts/make_transfer_iso.sh $(OUT)
 
 clean:

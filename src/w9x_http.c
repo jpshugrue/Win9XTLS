@@ -2,6 +2,7 @@
  * w9x_http.c -- tiny HTTP/1.1 client over any byte stream.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "w9x_http.h"
@@ -10,11 +11,15 @@
  * send their own "User-Agent:" in extra_headers, including contact info. */
 #define USER_AGENT "Win9XTLS/0.1 (retro-computing HTTPS client)"
 
+#define HDR_LINE_CAP 8192        /* header lines kept intact up to this */
+
 typedef struct {
     const w9xhttp_io *io;
     char  buf[2048];
     int   pos, len;
     int   eof;
+    int   truncated;             /* last rd_line() result was cut short   */
+    char  line[HDR_LINE_CAP];
 } reader;
 
 static int rd_fill(reader *r)
@@ -48,6 +53,7 @@ static int rd_line(reader *r, char *out, int cap)
     int n = 0;
     long total = 0;
 
+    r->truncated = 0;
     for (;;) {
         int i, f;
         for (i = r->pos; i < r->len; i++) {
@@ -60,6 +66,7 @@ static int rd_line(reader *r, char *out, int cap)
             }
             if (++total > MAX_LINE_BYTES) return W9XHTTP_ERR_TOOBIG;
             if (n < cap - 1) out[n++] = ch;
+            else r->truncated = 1;
         }
         r->pos = r->len;              /* everything buffered is consumed */
         f = rd_fill(r);
@@ -135,25 +142,38 @@ static int write_all(const w9xhttp_io *io, const char *s, int len)
     return W9XHTTP_OK;
 }
 
-static int send_request(const w9xhttp_io *io, const char *method,
-                        const char *host, const char *path,
-                        const char *extra)
+static int send_request(const w9xhttp_io *io, const w9xhttp_req *q)
 {
-    size_t need = strlen(method) + strlen(path) + strlen(host) +
-                  (extra ? strlen(extra) : 0) + strlen(USER_AGENT) + 96;
+    const char *extra = q->extra_headers;
+    size_t need = strlen(q->method) + strlen(q->path) + strlen(q->host) +
+                  (extra ? strlen(extra) : 0) + strlen(USER_AGENT) + 128;
     char *req = (char *)malloc(need);
     int r;
     if (req == NULL) return W9XHTTP_ERR_IO;
-    strcpy(req, method); strcat(req, " "); strcat(req, path);
-    strcat(req, " HTTP/1.1\r\nHost: "); strcat(req, host);
+    strcpy(req, q->method); strcat(req, " "); strcat(req, q->path);
+    strcat(req, " HTTP/1.1\r\nHost: "); strcat(req, q->host);
     strcat(req, "\r\n");
     if (extra == NULL || !ci_contains(extra, "user-agent:")) {
         strcat(req, "User-Agent: "); strcat(req, USER_AGENT); strcat(req, "\r\n");
+    }
+    if (q->body_len >= 0) {
+        char num[40];
+        sprintf(num, "Content-Length: %ld\r\n", q->body_len);
+        strcat(req, num);
     }
     if (extra) strcat(req, extra);
     strcat(req, "\r\n");
     r = write_all(io, req, (int)strlen(req));
     free(req);
+    if (r == W9XHTTP_OK && q->body_len > 0) {
+        const char *b = (const char *)q->body;
+        long left = q->body_len;
+        while (left > 0 && r == W9XHTTP_OK) {
+            int chunk = left > 16384 ? 16384 : (int)left;
+            r = write_all(io, b, chunk);
+            b += chunk; left -= chunk;
+        }
+    }
     return r;
 }
 
@@ -163,43 +183,62 @@ int w9xhttp_request(const w9xhttp_io *io, const char *method,
                     w9xhttp_response *resp,
                     w9xhttp_body_fn body, void *user)
 {
-    reader *r;
-    char line[1024];
-    int n, rc, conn_close = 0, conn_keep = 0, no_body;
+    w9xhttp_req q;
+    memset(&q, 0, sizeof(q));
+    q.method = method; q.host = host; q.path = path;
+    q.extra_headers = extra_headers;
+    q.body = NULL; q.body_len = -1;
+    return w9xhttp_request_ex(io, &q, resp, NULL, body, user);
+}
 
-    if (!io || !io->read || !io->write || !method || !host || !path || !resp)
+int w9xhttp_request_ex(const w9xhttp_io *io, const w9xhttp_req *q,
+                       w9xhttp_response *resp, w9xhttp_header_fn hdr,
+                       w9xhttp_body_fn body, void *user)
+{
+    reader *r;
+    char *line;
+    int n, rc, conn_close = 0, conn_keep = 0, no_body;
+    const int cap = HDR_LINE_CAP;
+
+    if (!io || !io->read || !io->write || !q || !q->method || !q->host ||
+        !q->path || !resp || (q->body_len > 0 && q->body == NULL))
         return W9XHTTP_ERR_ARG;
     memset(resp, 0, sizeof(*resp));
     resp->content_length = -1;
 
-    rc = send_request(io, method, host, path, extra_headers);
+    rc = send_request(io, q);
     if (rc != W9XHTTP_OK) return rc;
 
     r = (reader *)calloc(1, sizeof(*r));
     if (r == NULL) return W9XHTTP_ERR_IO;
     r->io = io;
+    line = r->line;
 
-    /* Status line; skip any 1xx interim responses. */
+    /* Status line; skip any 1xx interim responses. resp->status stays 0
+     * until a final status line has been read, which lets callers tell a
+     * dead reused connection (retry) from a real failure. */
     for (;;) {
-        n = rd_line(r, line, sizeof(line));
+        n = rd_line(r, line, cap);
         if (n < 0) { free(r); return n; }
         if (strncmp(line, "HTTP/1.", 7) != 0 || n < 12 ||
             line[8] != ' ' || line[9] < '1' || line[9] > '5') {
             free(r); return W9XHTTP_ERR_PROTO;
         }
-        resp->http_minor = line[7] - '0';
-        resp->status = atoi(line + 9);
-        copy_trim(resp->reason, sizeof(resp->reason), line + 12);
-        if (resp->status >= 200 || resp->status == 101) break;
+        if (atoi(line + 9) >= 200 || atoi(line + 9) == 101) {
+            resp->http_minor = line[7] - '0';
+            resp->status = atoi(line + 9);
+            copy_trim(resp->reason, sizeof(resp->reason), line + 12);
+            break;
+        }
         do {                          /* discard 1xx headers */
-            n = rd_line(r, line, sizeof(line));
+            n = rd_line(r, line, cap);
             if (n < 0) { free(r); return n; }
         } while (n > 0);
     }
 
     /* Headers. */
     for (;;) {
-        n = rd_line(r, line, sizeof(line));
+        n = rd_line(r, line, cap);
         if (n < 0) {
             free(r);
             return n == W9XHTTP_ERR_TOOBIG ? W9XHTTP_ERR_PROTO : n;
@@ -219,11 +258,24 @@ int w9xhttp_request(const w9xhttp_io *io, const char *method,
             copy_trim(resp->content_encoding, sizeof(resp->content_encoding), line + 17);
         else if (ci_prefix(line, "location:"))
             copy_trim(resp->location, sizeof(resp->location), line + 9);
+        /* Pass headers on; a line longer than HDR_LINE_CAP would arrive
+         * corrupted, so it is dropped rather than forwarded. */
+        if (hdr && !r->truncated && hdr(user, resp, line) != 0) {
+            free(r);
+            return W9XHTTP_ERR_ABORT;
+        }
     }
 
     resp->keep_alive = resp->http_minor >= 1 ? !conn_close : conn_keep;
-    no_body = ci_prefix(method, "HEAD") || resp->status == 204 ||
+    no_body = ci_prefix(q->method, "HEAD") || resp->status == 204 ||
               resp->status == 304 || (resp->status >= 100 && resp->status < 200);
+    if (!no_body && !resp->chunked && resp->content_length < 0)
+        resp->keep_alive = 0;      /* body ends when the server closes */
+
+    if (hdr && hdr(user, resp, NULL) != 0) {   /* end of headers */
+        free(r);
+        return W9XHTTP_ERR_ABORT;
+    }
 
     if (no_body) {
         rc = W9XHTTP_OK;
@@ -232,26 +284,25 @@ int w9xhttp_request(const w9xhttp_io *io, const char *method,
         for (;;) {
             long size;
             char *end;
-            n = rd_line(r, line, sizeof(line));
+            n = rd_line(r, line, cap);
             if (n < 0) { rc = n == W9XHTTP_ERR_TOOBIG ? W9XHTTP_ERR_PROTO : n; break; }
             size = strtol(line, &end, 16);
             if (end == line || size < 0) { rc = W9XHTTP_ERR_PROTO; break; }
             if (size == 0) {
                 do {                  /* trailers */
-                    n = rd_line(r, line, sizeof(line));
+                    n = rd_line(r, line, cap);
                 } while (n > 0);
                 if (n < 0) rc = n == W9XHTTP_ERR_TOOBIG ? W9XHTTP_ERR_PROTO : n;
                 break;
             }
             rc = rd_body(r, size, body, user, &resp->body_bytes);
             if (rc != W9XHTTP_OK) break;
-            n = rd_line(r, line, sizeof(line));     /* CRLF after data */
+            n = rd_line(r, line, cap);              /* CRLF after data */
             if (n != 0) { rc = n < 0 ? n : W9XHTTP_ERR_PROTO; break; }
         }
     } else if (resp->content_length >= 0) {
         rc = rd_body(r, resp->content_length, body, user, &resp->body_bytes);
     } else {
-        resp->keep_alive = 0;      /* body ends when the server closes */
         rc = rd_body(r, -1, body, user, &resp->body_bytes);
     }
 

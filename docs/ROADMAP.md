@@ -24,7 +24,18 @@
 - [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence)
 - [ ] MinGW build checked with `check-imports` and run on Win9x
 
-## 0.3: nicer for applications
+## 0.3: W9XPROXY
+- [x] HTTP-to-HTTPS upgrading proxy for unmodified programs: link, redirect
+      and cookie rewriting; connection pool; error and status pages;
+      plain-HTTP fallback only when a site has no HTTPS at all
+- [x] 33 native end-to-end tests; Win32 build passes the import check
+- [ ] Run in Internet Explorer on Windows 98 / ME / 95
+- [ ] System-tray mode (no console window) and an optional autostart entry
+- [ ] Concurrency for parallel browser connections (needs a thread-safe
+      wolfSSL build or one TLS worker with a request queue)
+- [ ] Optional HTML simplification for modern pages (strip scripts, etc.)
+
+## 0.4: nicer for applications
 - [ ] TLS session resumption (tickets) to skip full handshakes on reconnect
 - [ ] Connection reuse (HTTP keep-alive) helper
 - [ ] Redirect following and gzip decoding (zlib) in a `w9xfetch` layer
@@ -33,8 +44,6 @@
 - [ ] Loading extra roots from a `ROOTS.PEM` next to the .exe
 
 ## Later
-- [ ] Local HTTPS→HTTP loopback proxy (`W9XPROXY.EXE`) so IE5 and other
-      period apps can reach modern sites through `http://127.0.0.1`
 - [ ] NT4 / 2000 verification
 - [ ] Optional OCSP stapling check
 - [ ] Root store update mechanism (signed bundle)

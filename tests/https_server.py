@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Small HTTPS test server for tests/tls_local.sh.
+"""Small HTTPS (or plain HTTP) test server for the TLS and proxy tests.
 
-  /hello     short text, Content-Length
-  /chunked   chunked transfer-encoding in several pieces
-  /big       1 MiB of deterministic bytes (sha256 printed at startup)
+  /hello       short text, Content-Length
+  /chunked     chunked transfer-encoding in several pieces
+  /big         1 MiB of deterministic bytes (sha256 printed at startup)
   /longheader  an ~8 KB Content-Security-Policy header
+  /page        HTML full of https:// links, sent chunked in 7-byte pieces
+               so links straddle chunk boundaries
+  /redir       302 to https://localhost/hello
+  /cookie      Set-Cookie with Secure, plus HSTS and Alt-Svc headers
+  /echo        echoes method, selected request headers and body as text
+  /closeafter  keep-alive response, then the server closes the socket
   HEAD works on all of them.
 
-usage: https_server.py CERT KEY PORT
+usage: https_server.py CERT KEY PORT     (HTTPS)
+       https_server.py --plain PORT      (plain HTTP)
 """
 import hashlib
 import http.server
@@ -16,6 +23,10 @@ import ssl
 import sys
 
 BIG = bytes((i * 7 + (i >> 8)) & 0xFF for i in range(1 << 20))
+PAGE = (b'<HTML><BODY><A HREF="https://localhost/hello">hello</A> '
+        b'<IMG SRC="HTTPS://EXAMPLE.ORG/pic.gif"> '
+        b'text with http://already.plain/ and httpx://not-a-link/ '
+        b'<SCRIPT>var u="https://cdn.example/x.js";</SCRIPT></BODY></HTML>\n')
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -24,9 +35,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _send(self, body, chunked=False, head=False):
+    def _send(self, body, chunked=False, head=False, ctype="application/octet-stream",
+              extra=()):
         self.send_response(200)
-        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Type", ctype)
+        for k, v in extra:
+            self.send_header(k, v)
         if chunked:
             self.send_header("Transfer-Encoding", "chunked")
         else:
@@ -43,22 +57,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _route(self, head):
-        if self.path == "/hello":
-            self._send(b"Win9XTLS says hello over TLS\n", head=head)
-        elif self.path == "/chunked":
+        p = self.path
+        if p == "/hello":
+            self._send(b"Win9XTLS says hello over TLS\n", head=head, ctype="text/plain")
+        elif p == "/chunked":
             self._send(b"chunked transfer over TLS works on Win9XTLS\n",
-                       chunked=True, head=head)
-        elif self.path == "/longheader":
-            self.send_response(200)
-            # letsencrypt.org-style multi-KB security header.
-            self.send_header("Content-Security-Policy",
-                             "default-src 'self'; " + "img-src https://x.example; " * 300)
-            self.send_header("Content-Length", "13")
-            self.end_headers()
-            if not head:
-                self.wfile.write(b"long headers\n")
-        elif self.path == "/big":
+                       chunked=True, head=head, ctype="text/plain")
+        elif p == "/longheader":
+            self._send(b"long headers\n", head=head, ctype="text/plain",
+                       extra=[("Content-Security-Policy",
+                               "default-src 'self'; " + "img-src https://x.example; " * 300)])
+        elif p == "/big":
             self._send(BIG, head=head)
+        elif p == "/page":
+            self._send(PAGE, chunked=True, head=head, ctype="text/html; charset=utf-8")
+        elif p == "/redir":
+            self.send_response(302)
+            self.send_header("Location", "https://localhost/hello")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif p == "/cookie":
+            self._send(b"cookie set\n", head=head, ctype="text/plain", extra=[
+                ("Set-Cookie", "sid=abc123; Path=/; Secure; HttpOnly"),
+                ("Strict-Transport-Security", "max-age=31536000"),
+                ("Alt-Svc", 'h3=":443"'),
+                ("X-Kept", "yes")])
+        elif p == "/closeafter":
+            self._send(b"then close\n", head=head, ctype="text/plain")
+            self.close_connection = True
         else:
             self.send_error(404)
 
@@ -68,13 +94,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self):
         self._route(True)
 
+    def do_POST(self):
+        if self.path != "/echo":
+            self.send_error(404)
+            return
+        n = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(n)
+        out = ["method=" + self.command, "path=" + self.path,
+               "host=" + str(self.headers.get("Host")),
+               "referer=" + str(self.headers.get("Referer")),
+               "accept-encoding=" + str(self.headers.get("Accept-Encoding")),
+               "proxy-connection=" + str(self.headers.get("Proxy-Connection")),
+               "content-length=" + str(self.headers.get("Content-Length")),
+               "cookie=" + str(self.headers.get("Cookie")),
+               "body=" + body.decode("latin-1")]
+        self._send(("\n".join(out) + "\n").encode("latin-1"), ctype="text/plain")
+
 
 def main():
-    cert, key, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(cert, key)
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    if sys.argv[1] == "--plain":
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Handler)
+    else:
+        cert, key, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     print("big sha256", hashlib.sha256(BIG).hexdigest(), flush=True)
     srv.serve_forever()
 

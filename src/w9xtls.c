@@ -515,6 +515,18 @@ int w9xtls_write_all(w9xtls_conn *c, const void *buf, int len)
     return done;
 }
 
+int w9xtls_conn_alive(w9xtls_conn *c)
+{
+    if (c == NULL || c->ssl == NULL) return 0;
+    /* Unread decrypted data, or anything arriving on an idle connection
+     * (usually close_notify or a TCP FIN), means it is not reusable. TLS 1.3
+     * servers may send NewSessionTicket messages after the handshake; those
+     * are consumed by the last read of the previous response in practice,
+     * and a stray one only costs us a fresh connection. */
+    if (wolfSSL_pending(c->ssl) > 0) return 0;
+    return w9xp_sock_readable(c->sock) == 0;
+}
+
 void w9xtls_close(w9xtls_conn *c)
 {
     if (c == NULL) return;

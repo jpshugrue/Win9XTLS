@@ -331,6 +331,98 @@ static void test_http(void)
     }
 }
 
+/* Header callback recorder for request_ex tests. */
+typedef struct { char seen[1024]; int lines, ended, status_at_end, keep_at_end; } hdr_rec;
+
+static int hdr_cb(void *user, const w9xhttp_response *resp, const char *line)
+{
+    hdr_rec *h = (hdr_rec *)user;
+    if (line == NULL) {
+        h->ended++;
+        h->status_at_end = resp->status;
+        h->keep_at_end = resp->keep_alive;
+        return 0;
+    }
+    h->lines++;
+    if (strlen(h->seen) + strlen(line) + 2 < sizeof(h->seen)) {
+        strcat(h->seen, line);
+        strcat(h->seen, "|");
+    }
+    return 0;
+}
+
+static int nobody_cb(void *user, const char *d, int n)
+{
+    (void)user; (void)d; (void)n;
+    return 0;
+}
+
+static void test_http_ex(void)
+{
+    w9xhttp_io io;
+    w9xhttp_req q;
+    w9xhttp_response r;
+    fake_io f;
+    hdr_rec h;
+    int rc;
+    const char *resp =
+        "HTTP/1.1 100 Continue\r\n\r\n"
+        "HTTP/1.1 201 Created\r\nSet-Cookie: a=1; Secure\r\n"
+        "X-Two: 2\r\nContent-Length: 0\r\n\r\n";
+
+    memset(&f, 0, sizeof(f)); f.data = resp; f.len = strlen(resp); f.fail_read_at = -1;
+    memset(&h, 0, sizeof(h));
+    io.read = fake_read; io.write = fake_write; io.ctx = &f;
+    memset(&q, 0, sizeof(q));
+    q.method = "POST"; q.host = "h"; q.path = "/form";
+    q.extra_headers = "Content-Type: application/x-www-form-urlencoded\r\n";
+    q.body = "a=1&b=two"; q.body_len = 9;
+    rc = w9xhttp_request_ex(&io, &q, &r, hdr_cb, nobody_cb, &h);
+    CHECK(rc == W9XHTTP_OK && r.status == 201);
+    CHECK(strstr(f.written, "POST /form HTTP/1.1\r\n") == f.written);
+    CHECK(strstr(f.written, "Content-Length: 9\r\n") != NULL);
+    /* Body follows the blank line exactly. */
+    CHECK(strstr(f.written, "\r\n\r\na=1&b=two") != NULL &&
+          strlen(strstr(f.written, "\r\n\r\na=1&b=two")) == 13);
+    /* Every final-response header is passed through, 1xx headers are not. */
+    CHECK(h.lines == 3 && !strcmp(h.seen, "Set-Cookie: a=1; Secure|X-Two: 2|Content-Length: 0|"));
+    CHECK(h.ended == 1 && h.status_at_end == 201 && h.keep_at_end == 1);
+
+    /* No response at all (dead reused connection): status stays 0. */
+    memset(&f, 0, sizeof(f)); f.data = ""; f.len = 0; f.fail_read_at = -1;
+    memset(&q, 0, sizeof(q));
+    q.method = "GET"; q.host = "h"; q.path = "/"; q.body_len = -1;
+    rc = w9xhttp_request_ex(&io, &q, &r, NULL, NULL, NULL);
+    CHECK(rc == W9XHTTP_ERR_TRUNC && r.status == 0);
+    CHECK(strstr(f.written, "Content-Length") == NULL);
+
+    /* Close-delimited body: keep_alive already 0 when headers end. */
+    {
+        const char *r2 = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\nbody";
+        memset(&f, 0, sizeof(f)); f.data = r2; f.len = strlen(r2); f.fail_read_at = -1;
+        memset(&h, 0, sizeof(h));
+        rc = w9xhttp_request_ex(&io, &q, &r, hdr_cb, nobody_cb, &h);
+        CHECK(rc == W9XHTTP_OK && h.keep_at_end == 0 && r.body_bytes == 4);
+    }
+
+    /* A header longer than the 8 KB pass-through limit is dropped, not
+     * forwarded corrupted; shorter ones still come through. */
+    {
+        static char r3[12000];
+        char *p = r3;
+        int k;
+        strcpy(p, "HTTP/1.1 200 OK\r\nX-Huge: ");
+        p += strlen(p);
+        for (k = 0; k < 9000; k++) *p++ = 'z';
+        strcpy(p, "\r\nX-Small: ok\r\nContent-Length: 0\r\n\r\n");
+        memset(&f, 0, sizeof(f)); f.data = r3; f.len = strlen(r3); f.fail_read_at = -1;
+        memset(&h, 0, sizeof(h));
+        rc = w9xhttp_request_ex(&io, &q, &r, hdr_cb, nobody_cb, &h);
+        CHECK(rc == W9XHTTP_OK && h.lines == 2 && strstr(h.seen, "X-Huge") == NULL);
+        CHECK(strstr(h.seen, "X-Small: ok|") != NULL);
+    }
+}
+
 static void test_url(void)
 {
     char sch[8], host[64], path[128];
@@ -373,6 +465,7 @@ int main(void)
     test_base64_pem();
     test_entropy();
     test_http();
+    test_http_ex();
     test_url();
     test_ca_bundle();
     printf("unit tests: %d passed, %d failed\n", g_pass, g_fail);

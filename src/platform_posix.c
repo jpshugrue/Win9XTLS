@@ -138,6 +138,61 @@ void w9xp_sock_close(w9xp_sock s)
     if (s != W9XP_BAD_SOCK) close((int)s);
 }
 
+int w9xp_sock_readable(w9xp_sock s)
+{
+    fd_set fds;
+    struct timeval tv;
+    int r;
+    FD_ZERO(&fds); FD_SET((int)s, &fds);
+    tv.tv_sec = 0; tv.tv_usec = 0;
+    r = select((int)s + 1, &fds, NULL, NULL, &tv);
+    if (r < 0) return W9XP_ERR;
+    return r > 0 ? 1 : 0;
+}
+
+int w9xp_tcp_listen(unsigned long bind_addr_be, unsigned short port,
+                    int backlog, w9xp_sock *out)
+{
+    int fd, one = 1;
+    struct sockaddr_in sa;
+
+    *out = W9XP_BAD_SOCK;
+    fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return W9XP_ERR;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+    sa.sin_addr.s_addr = (in_addr_t)bind_addr_be;
+    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0 || listen(fd, backlog) < 0) {
+        close(fd);
+        return W9XP_ERR;
+    }
+    *out = (w9xp_sock)fd;
+    return W9XP_OK;
+}
+
+int w9xp_tcp_accept(w9xp_sock ls, unsigned long timeout_ms,
+                    w9xp_sock *out, unsigned long *peer_addr_be)
+{
+    struct sockaddr_in sa;
+    socklen_t len = sizeof(sa);
+    int r, c, one = 1;
+
+    *out = W9XP_BAD_SOCK;
+    r = wait_fd((int)ls, 0, timeout_ms);
+    if (r != W9XP_OK) return r;
+    c = accept((int)ls, (struct sockaddr *)&sa, &len);
+    if (c < 0) return W9XP_ERR;
+    setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+#ifdef SO_NOSIGPIPE
+    setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+    if (peer_addr_be) *peer_addr_be = (unsigned long)sa.sin_addr.s_addr;
+    *out = (w9xp_sock)c;
+    return W9XP_OK;
+}
+
 int w9xp_udp_open(w9xp_sock *out)
 {
     int fd = socket(AF_INET, SOCK_DGRAM, 0);

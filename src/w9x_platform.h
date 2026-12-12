@@ -44,6 +44,16 @@ int  w9xp_tcp_send(w9xp_sock s, const void *buf, int len,
 int  w9xp_tcp_recv(w9xp_sock s, void *buf, int len, unsigned long timeout_ms);
 void w9xp_sock_close(w9xp_sock s);
 
+/* 1 if data (or EOF) is waiting to be read right now, 0 if not, W9XP_ERR. */
+int  w9xp_sock_readable(w9xp_sock s);
+
+/* TCP servers (used by W9XPROXY). bind_addr_be 0 = all interfaces. */
+int  w9xp_tcp_listen(unsigned long bind_addr_be, unsigned short port,
+                     int backlog, w9xp_sock *out);
+/* Wait up to timeout_ms (0 = forever) for a client. W9XP_TIMEOUT if none. */
+int  w9xp_tcp_accept(w9xp_sock listener, unsigned long timeout_ms,
+                     w9xp_sock *out, unsigned long *peer_addr_be);
+
 /* UDP (used by SNTP). */
 int  w9xp_udp_open(w9xp_sock *out);
 int  w9xp_udp_sendto(w9xp_sock s, unsigned long addr_be, unsigned short port,

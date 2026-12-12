@@ -106,6 +106,10 @@ int  w9xtls_write(w9xtls_conn *c, const void *buf, int len);
 /* Write everything or fail. */
 int  w9xtls_write_all(w9xtls_conn *c, const void *buf, int len);
 
+/* For connection reuse: 1 if the connection looks idle and usable (no
+ * unread data, peer has not closed), 0 if it should be discarded. */
+int  w9xtls_conn_alive(w9xtls_conn *c);
+
 /* Send close_notify (best effort) and free the connection. */
 void w9xtls_close(w9xtls_conn *c);
 
