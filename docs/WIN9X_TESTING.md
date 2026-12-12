@@ -65,7 +65,7 @@ cards work with drivers that ship on the Windows 95, 98 and ME CDs.
 
 ## 3. Getting builds into the guest
 
-- **CD image:** `make TARGET=watcom iso` → mount `build/watcom/W9XTLS.ISO`.
+- **CD image:** `make TARGET=watcom iso` → mount `build/watcom/W9XTLS.iso`.
 - **HTTP:** run `scripts/serve_build.sh build/watcom` on the Mac, then browse
   to `http://<Mac IP>:8098/` in the guest's Internet Explorer. Under
   UTM/QEMU user networking the host is usually `10.0.2.2`.

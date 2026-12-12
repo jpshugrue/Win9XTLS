@@ -4,12 +4,12 @@
 # Package a build directory as a CD image you can mount in 86Box or UTM, so
 # Windows 9x sees the files as drive D: (or similar).
 #
-#   scripts/make_transfer_iso.sh build/watcom      -> build/watcom/W9XTLS.ISO
+#   scripts/make_transfer_iso.sh build/watcom      -> build/watcom/W9XTLS.iso
 #
 # Uses hdiutil on macOS, otherwise xorriso / genisoimage / mkisofs.
 set -eu
 SRC=${1:-build/watcom}
-ISO=$SRC/W9XTLS.ISO
+ISO=$SRC/W9XTLS.iso   # lower-case: hdiutil appends ".iso" otherwise
 STAGE=$SRC/iso-stage
 
 rm -rf "$STAGE" "$ISO"
