@@ -134,6 +134,11 @@ Limits:
   text-oriented sites to work best.
 - **Requests are handled one at a time**, because wolfSSL is built
   single-threaded for 9x.
+- **Sites behind strict bot protection may refuse it.** Akamai-protected
+  sites (for example text.npr.org and lite.cnn.com) answer "Access Denied"
+  even with a modern User-Agent, because they recognise the TLS handshake
+  itself as a non-browser client. Imitating a browser's handshake is
+  deliberately out of scope.
 
 ## Layout
 
