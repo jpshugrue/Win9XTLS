@@ -142,6 +142,21 @@ void w9xp_sock_close(w9xp_sock s)
     if (s != W9XP_BAD_SOCK) close((int)s);
 }
 
+void w9xp_sock_close_graceful(w9xp_sock s, unsigned long linger_ms)
+{
+    char junk[512];
+    unsigned long start = w9xp_ticks_ms();
+    if (s == W9XP_BAD_SOCK) return;
+    shutdown((int)s, SHUT_WR);
+    while (w9xp_ticks_ms() - start < linger_ms) {
+        int r = wait_fd((int)s, 0, 100);
+        if (r == W9XP_TIMEOUT) continue;
+        if (r != W9XP_OK) break;
+        if ((int)recv((int)s, junk, sizeof(junk), 0) <= 0) break;     /* peer closed (or error): done */
+    }
+    w9xp_sock_close(s);
+}
+
 int w9xp_sock_readable(w9xp_sock s)
 {
     fd_set fds;

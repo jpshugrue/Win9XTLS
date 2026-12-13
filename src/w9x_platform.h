@@ -43,6 +43,10 @@ int  w9xp_tcp_send(w9xp_sock s, const void *buf, int len,
 /* >0 bytes read, W9XP_CLOSED on orderly close, W9XP_ERR / W9XP_TIMEOUT */
 int  w9xp_tcp_recv(w9xp_sock s, void *buf, int len, unsigned long timeout_ms);
 void w9xp_sock_close(w9xp_sock s);
+/* Server-side close: stop sending, discard any unread input for up to
+ * linger_ms, then close. Closing with unread input makes the stack send a
+ * reset, which can destroy the tail of a response the peer has not read yet. */
+void w9xp_sock_close_graceful(w9xp_sock s, unsigned long linger_ms);
 
 /* 1 if data (or EOF) is waiting to be read right now, 0 if not, W9XP_ERR. */
 int  w9xp_sock_readable(w9xp_sock s);

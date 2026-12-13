@@ -173,6 +173,21 @@ void w9xp_sock_close(w9xp_sock sk)
     if (sk != W9XP_BAD_SOCK) closesocket((SOCKET)sk);
 }
 
+void w9xp_sock_close_graceful(w9xp_sock s, unsigned long linger_ms)
+{
+    char junk[512];
+    unsigned long start = w9xp_ticks_ms();
+    if (s == W9XP_BAD_SOCK) return;
+    shutdown((SOCKET)s, 1);   /* SD_SEND */
+    while (w9xp_ticks_ms() - start < linger_ms) {
+        int r = wait_sock((SOCKET)s, 0, 100);
+        if (r == W9XP_TIMEOUT) continue;
+        if (r != W9XP_OK) break;
+        if (recv((SOCKET)s, junk, sizeof(junk), 0) <= 0) break;     /* peer closed (or error): done */
+    }
+    w9xp_sock_close(s);
+}
+
 int w9xp_sock_readable(w9xp_sock sk)
 {
     fd_set fds;

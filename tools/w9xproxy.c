@@ -244,19 +244,17 @@ static void send_page(client_out *co, int code, const char *reason,
         html_escape_to(co, detail);
         co_str(co, "</SMALL></P>\n");
     }
-    co_str(co, "<HR><SMALL>W9XPROXY " PROXY_VERSION "</SMALL>\n");
+    co_str(co, "<HR><SMALL>W9XPROXY " PROXY_VERSION "</SMALL></BODY></HTML>\n");
     /* Internet Explorer replaces error pages shorter than 512 bytes with its
-     * own "friendly" page (e.g. "The page cannot be displayed"), hiding our
-     * explanation. Pad well past that limit. */
-    co_str(co, "<!-- W9XPROXY: this comment makes the page long enough that "
-               "Internet Explorer shows it instead of a built-in error page.");
+     * own "friendly" page, hiding our explanation. Pad past that limit with
+     * blank lines: invisible when rendered, and harmless if cut short (an
+     * HTML comment used for padding showed up as text when truncated). */
     {
         static const char pad[] =
-            "                                                                ";
+            "                                                               \n";
         int k;
-        for (k = 0; k < 10; k++) co_str(co, pad);
+        for (k = 0; k < 12; k++) co_str(co, pad);
     }
-    co_str(co, " -->\n</BODY></HTML>\n");
     co_flush(co);
 }
 
@@ -1040,7 +1038,7 @@ int main(int argc, char **argv)
         if (r == W9XP_TIMEOUT) { pool_prune(); continue; }
         if (r != W9XP_OK) continue;
         handle_client(cs);
-        w9xp_sock_close(cs);
+        w9xp_sock_close_graceful(cs, 1000);
     }
     /* not reached */
 }

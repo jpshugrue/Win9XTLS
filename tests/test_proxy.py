@@ -223,6 +223,15 @@ def main():
     ok(st == 501 and b"http://" in body, "CONNECT explained with an error page", sl)
     ok(len(body) > 1024, "error pages are padded past IE's 512-byte friendly-error limit",
        "%d bytes" % len(body))
+    # Browser sends more than the proxy reads (e.g. a TLS ClientHello right
+    # after CONNECT). An abrupt close then resets the connection and cuts off
+    # the end of the page; the proxy must close gracefully.
+    full = True
+    for _ in range(5):
+        st, h, body, sl = browser(b"CONNECT example.com:443 HTTP/1.0\r\n\r\n" +
+                                  b"\x16\x03\x01" + b"\xAA" * 4000)
+        full = full and st == 501 and b"</HTML>" in body
+    ok(full, "complete error page even when the browser sent unread data", sl)
 
     st, h, body, sl = get("http://w9xproxy/")
     ok(st == 200 and b"W9XPROXY" in body and b"TLS handshakes" in body, "status page", sl)
