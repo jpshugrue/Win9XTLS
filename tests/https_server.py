@@ -67,6 +67,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(b"long headers\n", head=head, ctype="text/plain",
                        extra=[("Content-Security-Policy",
                                "default-src 'self'; " + "img-src https://x.example; " * 300)])
+        elif p == "/medium":
+            self._send(BIG[:100000], head=head, ctype="image/png")
         elif p == "/big":
             self._send(BIG, head=head)
         elif p == "/page":

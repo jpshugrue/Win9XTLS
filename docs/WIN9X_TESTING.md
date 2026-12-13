@@ -120,6 +120,9 @@ machine's folder.
 3. Internet Explorer: **Tools → Internet Options → Connections → LAN
    Settings**: tick **Use a proxy server**, address `127.0.0.1`, port
    `8080`. Leave **Bypass proxy server for local addresses** unticked.
+   (IE 3: **View → Options → Connection → Settings…**, and fill in both
+   **HTTP** and **Secure** with `127.0.0.1` / `8080`; otherwise IE 3 sends
+   `https://` addresses directly and fails.)
 4. Try, typing `http://` (not `https://`):
    - `http://w9xproxy/`: status page (entropy, handshakes, reused connections)
    - `http://text.npr.org/` and `http://lite.cnn.com/`: simple text sites

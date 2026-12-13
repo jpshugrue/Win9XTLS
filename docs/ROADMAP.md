@@ -53,7 +53,15 @@
       cut short), and the proxy closes browser connections gracefully.
       Re-tested on ME: the 501 page now arrives complete (its title shows,
       no stray text), and expired.badssl.com reports an expired certificate
-- [ ] Run in Internet Explorer on Windows 95
+- [x] Internet Explorer 3 on Windows 95 OSR2, Pentium 166: ~120 requests
+      (several Wikipedia pages with styles and images), connections reused,
+      certificate page correct. IE 3 sends https:// directly unless its
+      separate "Secure" proxy field is also set
+- [x] IE 3 hangs up after ~16 KB of images it cannot display (PNG, SVG),
+      which threw away the TLS connection (1.3 s handshake each time): the
+      proxy now finishes downloads up to 512 KB so the connection is reused
+- [x] IE 3 requests "/wiki/\"" on every Wikipedia page (1.3 MB article):
+      URLs containing a raw quote are now rejected immediately
 - [ ] System-tray mode (no console window) and an optional autostart entry
 - [ ] Concurrency for parallel browser connections (needs a thread-safe
       wolfSSL build or one TLS worker with a request queue)

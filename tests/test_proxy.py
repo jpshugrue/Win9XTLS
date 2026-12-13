@@ -204,6 +204,31 @@ def main():
     log = open(os.path.join(WORK, "proxy.log")).read()
     ok("connect " in log and "wait " in log and "transfer " in log, "log shows connect/wait/transfer timing", log[-400:])
 
+    # IE 3 reads ~16 KB of an image it cannot display, then hangs up. The
+    # proxy should finish small downloads so the next request reuses the
+    # connection instead of paying for a new TLS handshake.
+    s = socket.create_connection(("127.0.0.1", P_PROXY), 10)
+    s.sendall(b"GET http://localhost/medium HTTP/1.0\r\n\r\n")
+    got = b""
+    while len(got) < 16384:
+        chunk = s.recv(4096)
+        if not chunk:
+            break
+        got += chunk
+    s.close()
+    time.sleep(0.5)
+    st, h, body, sl = get("http://localhost/hello")
+    time.sleep(0.2)
+    lines = open(os.path.join(WORK, "proxy.log")).read().splitlines()
+    hello = [l for l in lines if l.startswith("GET http://localhost/hello")]
+    ok(st == 200 and hello and "https-reused" in hello[-1] and
+       any("finished the download" in l for l in lines),
+       "browser abandoning a small download keeps the connection reusable",
+       "\n".join(lines[-6:]))
+
+    st, h, body, sl = browser(b'GET http://localhost/wiki/" HTTP/1.0\r\n\r\n')
+    ok(st == 400, "URL with a raw quote rejected without fetching", sl)
+
     st, h, body, sl = get("http://localhost/missing")
     ok(st == 404, "upstream 404 passed through", sl)
 

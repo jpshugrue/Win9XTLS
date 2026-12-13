@@ -54,6 +54,10 @@
 #define POOL_IDLE_MS      60000UL
 #define CLIENT_TIMEOUT_MS 30000UL
 #define MAX_CA            8
+/* If the browser hangs up mid-download (IE 3 does this for images it cannot
+ * display), keep reading up to this much so the upstream connection stays
+ * reusable; a fresh TLS handshake costs over a second on a Pentium. */
+#define DRAIN_LIMIT       (512L * 1024L)
 
 /* ---------------------------------------------------------------------- */
 /* Configuration and statistics                                           */
@@ -455,6 +459,8 @@ typedef struct {
     sbuf        hdrs;          /* collected upstream header lines         */
     rewriter    rw;
     unsigned long t_first;     /* when the response headers were complete */
+    long        drained;       /* body bytes discarded after the browser left */
+    int         abandoned;     /* browser hung up during the body          */
 } relay;
 
 static const char *const DROP_RESP[] = {
@@ -532,9 +538,17 @@ static int on_header(void *user, const w9xhttp_response *resp, const char *line)
 static int on_body(void *user, const char *data, int len)
 {
     relay *rl = (relay *)user;
-    if (rl->rewrite_body) rw_feed(&rl->rw, rl->co, data, (size_t)len);
-    else co_write(rl->co, data, (size_t)len);
-    return rl->co->failed;     /* browser went away: stop downloading */
+    if (!rl->co->failed) {
+        if (rl->rewrite_body) rw_feed(&rl->rw, rl->co, data, (size_t)len);
+        else co_write(rl->co, data, (size_t)len);
+        if (!rl->co->failed) return 0;
+        rl->abandoned = 1;
+        return 0;              /* start draining with this chunk counted */
+    }
+    /* Browser gone: discard the rest so the connection can be pooled, but
+     * give up (and drop the connection) if the response is large. */
+    rl->drained += len;
+    return rl->drained > DRAIN_LIMIT;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -837,6 +851,17 @@ static void handle_client(w9xp_sock cs)
         goto out;
     }
 
+    if (strchr(rq.url, '"') != NULL) {
+        /* A raw '"' is never valid in a URL; IE 3 produces such requests by
+         * misreading modern HTML (e.g. "http://site/wiki/\""), and on
+         * Wikipedia that fetches a 1.3 MB article each time. */
+        send_page(co, 400, "Bad Request", "Invalid address",
+                  "The address contains a quotation mark, which is not "
+                  "allowed in web addresses.", NULL, rq.url);
+        log_line(&rq, 400, "rejected", co->total, 0);
+        goto out;
+    }
+
     if (rq.url[0] == '/' || parse_target(&rq) != 0 ||
         !strcmp(rq.host, "w9xproxy")) {
         send_status(co);
@@ -926,6 +951,12 @@ static void handle_client(w9xp_sock cs)
         g_errors++;            /* partial page already sent: just close */
     }
     if (!*how) how = tls ? (reused ? "https-reused" : "https") : "http";
+    if (rl.abandoned && !cfg.quiet) {
+        printf("    browser stopped reading; %s\n",
+               rc == W9XHTTP_OK && resp.keep_alive ?
+               "finished the download so the connection can be reused" :
+               "response too large to finish, connection dropped");
+    }
     log_line(&rq, rl.headers_sent ? resp.status : 502, how, co->total,
              w9xp_ticks_ms() - t_req);
     log_timing(t_req, t_conn, rl.t_first, w9xp_ticks_ms(), co->total);
