@@ -79,6 +79,10 @@ int w9xp_tcp_connect(unsigned long addr_be, unsigned short port,
     *out = W9XP_BAD_SOCK;
     fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return W9XP_ERR;
+    {
+        int rcv = 65535;   /* mirrors the Win32 layer; harmless here */
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcv, sizeof(rcv));
+    }
 
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;

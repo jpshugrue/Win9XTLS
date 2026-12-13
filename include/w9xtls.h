@@ -37,7 +37,8 @@ extern "C" {
 #define W9XTLS_ERR_TIMEOUT    (-7)
 #define W9XTLS_ERR_HANDSHAKE  (-8)   /* TLS negotiation failed              */
 #define W9XTLS_ERR_VERIFY     (-9)   /* certificate not trusted / mismatch  */
-#define W9XTLS_ERR_CLOCK      (-10)  /* certificate dates vs. system clock  */
+#define W9XTLS_ERR_CLOCK      (-10)  /* certificate expired / not yet valid
+                                        (or the system clock is wrong)     */
 #define W9XTLS_ERR_IO         (-11)  /* read/write failed after handshake   */
 #define W9XTLS_ERR_CLOSED     (-12)  /* peer closed the connection          */
 #define W9XTLS_ERR_CA         (-13)  /* CA certificate could not be loaded  */

@@ -98,7 +98,7 @@ const char *w9xtls_strerror(int err)
     case W9XTLS_ERR_TIMEOUT:    return "timed out";
     case W9XTLS_ERR_HANDSHAKE:  return "TLS handshake failed";
     case W9XTLS_ERR_VERIFY:     return "server certificate not trusted";
-    case W9XTLS_ERR_CLOCK:      return "certificate date check failed (is the system clock right?)";
+    case W9XTLS_ERR_CLOCK:      return "certificate expired or not yet valid";
     case W9XTLS_ERR_IO:         return "TLS I/O error";
     case W9XTLS_ERR_CLOSED:     return "connection closed";
     case W9XTLS_ERR_CA:         return "could not load CA certificate";
@@ -369,8 +369,11 @@ static int map_wolf_error(w9xtls_conn *c, int werr)
     switch (werr) {
     case ASN_BEFORE_DATE_E:
     case ASN_AFTER_DATE_E:
-        set_detail_wolf("certificate is not valid at the current system "
-                        "time; check the clock", werr);
+        set_detail_wolf(werr == ASN_AFTER_DATE_E ?
+                        "the site's certificate has expired (or this "
+                        "computer's date is wrong)" :
+                        "the site's certificate is not valid yet (or this "
+                        "computer's date is wrong)", werr);
         return W9XTLS_ERR_CLOCK;
     case ASN_NO_SIGNER_E:
     case ASN_SIG_CONFIRM_E:

@@ -142,7 +142,7 @@ stop_server
 
 if [ -s srv_old.pem ]; then
   start_server srv_old.pem srv_old.key
-  expect "expired cert -> clock hint"  2 "clock" $G --ca-only --ca ca_ec.pem "$URL"
+  expect "expired cert -> expired message" 2 "expired" $G --ca-only --ca ca_ec.pem "$URL"
   stop_server
 fi
 

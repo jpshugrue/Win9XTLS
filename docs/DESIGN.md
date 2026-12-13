@@ -25,7 +25,7 @@ Windows 9x builds use the same file, so what you test is what you ship.
 | Key exchange | X25519 key share only (halves keygen time); P-256/P-384 accepted on HelloRetryRequest |
 | Server auth | Full chain verification plus host name (SNI always sent); IP hosts checked against IP SANs |
 | Failure mode | Fail closed: if a check can't be set up, the connection is refused |
-| Trust store | 23 roots compiled in (see `certs/MANIFEST.md`); apps can add more |
+| Trust store | 40 roots compiled in (about 38 KB) (see `certs/MANIFEST.md`); apps can add more |
 | Revocation | Not checked (no OCSP/CRL). Same as most embedded clients; short-lived certificates limit the exposure |
 | Client certificates | Not supported (client only, `NO_WOLFSSL_SERVER`) |
 

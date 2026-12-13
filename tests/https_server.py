@@ -107,6 +107,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                "proxy-connection=" + str(self.headers.get("Proxy-Connection")),
                "content-length=" + str(self.headers.get("Content-Length")),
                "cookie=" + str(self.headers.get("Cookie")),
+               "user-agent=" + str(self.headers.get("User-Agent")),
                "body=" + body.decode("latin-1")]
         self._send(("\n".join(out) + "\n").encode("latin-1"), ctype="text/plain")
 

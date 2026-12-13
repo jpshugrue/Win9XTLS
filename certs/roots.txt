@@ -39,6 +39,35 @@ USERTrust ECC Certification Authority
 Sectigo Public Server Authentication Root R46
 Sectigo Public Server Authentication Root E46
 
+# SSL.com (common on Cloudflare-hosted sites)
+SSL.com Root Certification Authority ECC
+SSL.com Root Certification Authority RSA
+SSL.com TLS ECC Root CA 2022
+SSL.com TLS RSA Root CA 2022
+
+# Certainly (Fastly-hosted sites)
+Certainly Root R1
+Certainly Root E1
+
+# Microsoft (Azure / Microsoft sites)
+Microsoft ECC Root Certificate Authority 2017
+Microsoft RSA Root Certificate Authority 2017
+
+# Starfield / Go Daddy (Go Daddy certificates, older Amazon chains)
+Starfield Root Certificate Authority - G2
+Starfield Services Root Certificate Authority - G2
+Go Daddy Root Certificate Authority - G2
+
+# COMODO (older Sectigo chains)
+COMODO RSA Certification Authority
+COMODO ECC Certification Authority
+
+# Others in common use
+IdenTrust Commercial Root CA 1
+HARICA TLS RSA Root CA 2021
+HARICA TLS ECC Root CA 2021
+QuoVadis Root CA 2 G3
+
 # Amazon
 Amazon Root CA 1
 Amazon Root CA 2

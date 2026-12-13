@@ -103,6 +103,14 @@ int w9xp_tcp_connect(unsigned long addr_be, unsigned short port,
     s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s == INVALID_SOCKET) return W9XP_ERR;
 
+    /* Windows 9x defaults to an ~8 KB TCP receive window, which caps
+     * downloads at window/round-trip (about 30 KB/s at 250 ms). Ask for
+     * 64 KB before connecting so the window is offered in the SYN. */
+    {
+        int rcv = 65535;
+        setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char *)&rcv, sizeof(rcv));
+    }
+
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
     sa.sin_port = htons(port);

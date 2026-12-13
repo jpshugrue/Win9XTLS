@@ -48,7 +48,7 @@ every on-target test passes on all three.
 | Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
 | End-to-end TLS tests against local OpenSSL / Python servers | 21/21 passing |
-| W9XPROXY end-to-end tests (native) | 33/33 passing |
+| W9XPROXY end-to-end tests (native) | 35/35 passing |
 | Open Watcom v2 cross-build → `W9XGET.EXE` (~760 KB) | builds |
 | Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections) | **10/10 passing** (~0.5 s handshakes, 530–609 bits entropy) |
@@ -122,6 +122,8 @@ addresses with **`http://`**.
 - **Connections are reused** (up to 8 idle), so a page with many images
   costs one handshake rather than one per image.
 - **`http://w9xproxy/`** shows a status page.
+- **Some sites block 1990s browsers by their User-Agent** (they answer 403).
+  `W9XPROXY --user-agent "Mozilla/5.0 ..."` sends a modern one instead.
 
 Limits:
 - **Typing `https://` won't work.** The browser then makes its own outdated

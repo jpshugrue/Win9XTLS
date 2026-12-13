@@ -19,6 +19,8 @@
  *   --no-fallback  never fall back to plain HTTP when a site has no HTTPS
  *   --ca FILE      trust FILE (PEM/DER) in addition to the built-in roots
  *   --seed FILE    entropy seed file (default W9XTLS.RND)
+ *   --user-agent S send S as the User-Agent instead of the browser's own
+ *                  (some sites block 1990s browser identifiers)
  *   --https-port N port used for upgraded connections (testing; default 443)
  *   --http-port N  port used when falling back to plain HTTP (testing; 80)
  *   --upgrade-localhost  treat "localhost" like a public name (testing)
@@ -64,6 +66,7 @@ static struct {
     unsigned short https_port, http_port;
     int            quiet, rewrite, fallback, upgrade_localhost;
     const char    *seed;
+    const char    *user_agent;
     const char    *ca[MAX_CA];
     int            n_ca;
 } cfg;
@@ -441,6 +444,7 @@ typedef struct {
     int         rewrite_body;
     sbuf        hdrs;          /* collected upstream header lines         */
     rewriter    rw;
+    unsigned long t_first;     /* when the response headers were complete */
 } relay;
 
 static const char *const DROP_RESP[] = {
@@ -511,6 +515,7 @@ static int on_header(void *user, const w9xhttp_response *resp, const char *line)
     }
     co_str(rl->co, "Connection: close\r\n\r\n");
     rl->headers_sent = 1;
+    rl->t_first = w9xp_ticks_ms();
     return rl->co->failed;
 }
 
@@ -644,7 +649,8 @@ static void build_upstream_headers(const request *rq, int upgraded, sbuf *out)
         memcpy(line, p, n); line[n] = '\0';
         if (n > 0 && line[n - 1] == '\r') line[n - 1] = '\0';
         header_name(line, name, sizeof(name));
-        if (line[0] && !name_in(name, DROP_REQ)) {
+        if (line[0] && !name_in(name, DROP_REQ) &&
+            !(cfg.user_agent && !strcmp(name, "user-agent"))) {
             if (upgraded && (!strcmp(name, "referer") || !strcmp(name, "origin"))) {
                 /* The site sees its real https:// address in Referer and
                  * Origin; some sites reject cross-origin-looking requests. */
@@ -659,6 +665,11 @@ static void build_upstream_headers(const request *rq, int upgraded, sbuf *out)
         }
         free(line);
         p += n + (nl ? 1 : 0);
+    }
+    if (cfg.user_agent) {
+        sb_str(out, "User-Agent: ");
+        sb_str(out, cfg.user_agent);
+        sb_str(out, "\r\n");
     }
     sb_str(out, "Accept-Encoding: identity\r\n");
 }
@@ -715,6 +726,22 @@ static void log_line(const request *rq, int status, const char *how,
     fflush(stdout);
 }
 
+/* Where the time went: connecting (TCP + TLS handshake, 0 if reused),
+ * waiting for the site's first response bytes, and transferring the body. */
+static void log_timing(unsigned long t_start, unsigned long t_conn,
+                       unsigned long t_first, unsigned long t_end, long bytes)
+{
+    unsigned long xfer;
+    if (cfg.quiet || t_first == 0) return;
+    xfer = t_end - t_first;
+    printf("    connect %lu ms, wait %lu ms, transfer %lu ms", t_conn - t_start,
+           t_first - t_conn, xfer);
+    if (xfer >= 200 && bytes > 0)
+        printf(" (%lu KB/s)", (unsigned long)(bytes / 1024L) * 1000UL / xfer);
+    printf("\n");
+    fflush(stdout);
+}
+
 static void error_for_connect(client_out *co, const request *rq, int err,
                               int tls)
 {
@@ -728,7 +755,9 @@ static void error_for_connect(client_out *co, const request *rq, int err,
                 "verified, so the page was not loaded. W9XPROXY never falls "
                 "back to an unencrypted connection when a certificate is bad.%s",
                 rq->host, err == W9XTLS_ERR_CLOCK ?
-                " <B>Check that this computer's date and time are correct.</B>" : "");
+                " The certificate is outside its validity dates: usually the "
+                "site's certificate has expired, but check that this "
+                "computer's date and time are correct." : "");
         send_page(co, 502, "Bad Gateway", "Certificate problem", msg,
                   detail, rq->url);
         break;
@@ -761,7 +790,7 @@ static void handle_client(w9xp_sock cs)
     sbuf extra, hosthdr;
     int st, tls, upgraded, attempt, reused = 0, err = 0, rc = -1;
     unsigned short port;
-    unsigned long t0 = w9xp_ticks_ms();
+    unsigned long t_req = 0, t_conn = 0;
     const char *how = "";
 
     co = (client_out *)calloc(1, sizeof(*co));
@@ -776,6 +805,7 @@ static void handle_client(w9xp_sock cs)
 
     st = read_request(cs, &rq);
     if (st < 0) goto out;                         /* client vanished       */
+    t_req = w9xp_ticks_ms();
     g_requests++;
     if (st != 0) {
         send_page(co, st, "Bad Request", "Request not supported",
@@ -847,6 +877,7 @@ static void handle_client(w9xp_sock cs)
         } else {
             g_reused++;
         }
+        t_conn = w9xp_ticks_ms();
 
         memset(&rl, 0, sizeof(rl));
         rl.co = co;
@@ -886,7 +917,8 @@ static void handle_client(w9xp_sock cs)
     }
     if (!*how) how = tls ? (reused ? "https-reused" : "https") : "http";
     log_line(&rq, rl.headers_sent ? resp.status : 502, how, co->total,
-             w9xp_ticks_ms() - t0);
+             w9xp_ticks_ms() - t_req);
+    log_timing(t_req, t_conn, rl.t_first, w9xp_ticks_ms(), co->total);
 
     if (rc == W9XHTTP_OK && resp.keep_alive) pool_put(&u);
     else if (u.t != NULL || u.s != W9XP_BAD_SOCK) up_close(&u);
@@ -909,7 +941,7 @@ static void usage(void)
     fprintf(stderr,
         "W9XPROXY %s - modern HTTPS for old programs (Win9XTLS %s, wolfSSL %s)\n"
         "usage: W9XPROXY [-p PORT] [-b ADDR] [-q] [--no-rewrite] [--no-fallback]\n"
-        "                [--ca FILE] [--seed FILE]\n",
+        "                [--ca FILE] [--seed FILE] [--user-agent STRING]\n",
         PROXY_VERSION, w9xtls_version(), w9xtls_wolfssl_version());
 }
 
@@ -940,6 +972,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--http-port") && i + 1 < argc)
             cfg.http_port = (unsigned short)atoi(argv[++i]);
         else if (!strcmp(a, "--upgrade-localhost")) cfg.upgrade_localhost = 1;
+        else if (!strcmp(a, "--user-agent") && i + 1 < argc) cfg.user_agent = argv[++i];
         else if (!strcmp(a, "--ca") && i + 1 < argc && cfg.n_ca < MAX_CA)
             cfg.ca[cfg.n_ca++] = argv[++i];
         else { usage(); return 1; }

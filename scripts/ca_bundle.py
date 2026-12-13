@@ -226,7 +226,7 @@ def cmd_generate(args):
 
 def cmd_check(args):
     roots = load_roots()
-    horizon = dt.datetime.utcnow() + dt.timedelta(days=args.days)
+    horizon = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(days=args.days)
     bad = 0
     for r in roots:
         if r["not_after"] is None:

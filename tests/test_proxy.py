@@ -201,6 +201,8 @@ def main():
     ok("accept-encoding=identity" in text and "proxy-connection=None" in text,
        "hop-by-hop / encoding headers cleaned", text)
     ok("cookie=sid=abc123" in text and "host=localhost\n" in text, "Cookie and Host sent", text)
+    log = open(os.path.join(WORK, "proxy.log")).read()
+    ok("connect " in log and "wait " in log and "transfer " in log, "log shows connect/wait/transfer timing", log[-400:])
 
     st, h, body, sl = get("http://localhost/missing")
     ok(st == 404, "upstream 404 passed through", sl)
@@ -253,6 +255,17 @@ def main():
                           "--no-fallback"), P_PROXY, "proxy_nofb.log")
     st, h, body, sl = get("http://localhost/hello")
     ok(st == 502, "--no-fallback refuses plain HTTP", sl)
+    stop(px)
+
+    # --- --user-agent ----------------------------------------------------------
+    px = start(proxy_args("--https-port", str(P_TLS), "--user-agent", "Mozilla/5.0 Test"),
+               P_PROXY, "proxy_ua.log")
+    st, h, body, sl = browser(b"POST http://localhost/echo HTTP/1.0\r\n"
+                              b"User-Agent: Mozilla/4.0 (compatible; MSIE 5.01; Windows 98)\r\n"
+                              b"Content-Length: 0\r\n\r\n")
+    text = body.decode("latin-1")
+    ok("user-agent=Mozilla/5.0 Test\n" in text and "MSIE" not in text,
+       "--user-agent replaces the browser's User-Agent", text)
     stop(px)
 
     # --- --no-rewrite ----------------------------------------------------------
