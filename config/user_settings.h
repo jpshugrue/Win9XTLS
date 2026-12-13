@@ -36,6 +36,9 @@
 #define USER_TICKS               /* LowResTimer() comes from the platform
                                     layer (wolfSSL's Windows version needs
                                     headers this lean profile never pulls in) */
+#define WOLFSSL_32BIT_MILLI_TIME /* TimeNowInMilliseconds() (TLS 1.3 ticket
+                                    age) is also supplied by the platform
+                                    layer, as a 32-bit GetTickCount value   */
 
 /* ---- Protocol -------------------------------------------------------- */
 #define WOLFSSL_TLS13
@@ -49,6 +52,11 @@
 #define HAVE_HKDF
 #define WOLFSSL_ALT_CERT_CHAINS  /* accept valid alternate/cross-signed paths */
 #define WOLFSSL_IP_ALT_NAME      /* match https://<IP>/ against IP SANs      */
+#define HAVE_SESSION_TICKET      /* resumption: TLS 1.3 PSK tickets and
+                                    TLS 1.2 RFC 5077 tickets               */
+#define SMALL_SESSION_CACHE      /* Win9XTLS keeps its own per-context
+                                    session copies; wolfSSL's internal
+                                    cache only needs to be tiny            */
 
 /* ---- Ciphers & hashes ------------------------------------------------ */
 #define HAVE_CHACHA

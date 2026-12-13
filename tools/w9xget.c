@@ -13,6 +13,7 @@
  *     --insecure   do not verify the server (lab use only!)
  *     --seed FILE  entropy seed file (default W9XTLS.RND)
  *     --bench N    perform N handshakes and report timings, no request
+ *     --no-resume  always do full handshakes (no TLS session resumption)
  *     --time [SRV] check the system clock against an SNTP server and exit
  *     --list-cas   list built-in root certificates and exit
  *     --diag-stdout  send diagnostics to stdout (COMMAND.COM cannot
@@ -56,7 +57,7 @@ static void usage(void)
         "W9XGET %s (wolfSSL %s) - HTTPS for Windows 9x\n"
         "usage: W9XGET [-o FILE] [-I] [-v] [-H \"K: V\"] [--tls12|--tls13]\n"
         "              [--ca FILE] [--ca-only] [--insecure] [--seed FILE]\n"
-        "              [--bench N] [--diag-stdout] URL\n"
+        "              [--bench N] [--no-resume] [--diag-stdout] URL\n"
         "       W9XGET --time [SERVER]\n"
         "       W9XGET --list-cas\n",
         w9xtls_version(), w9xtls_wolfssl_version());
@@ -127,6 +128,7 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(a, "--ca-only")) ca_only = 1;
         else if (!strcmp(a, "--insecure")) opt.insecure_no_verify = 1;
+        else if (!strcmp(a, "--no-resume")) opt.no_resumption = 1;
         else if (!strcmp(a, "--seed") && i + 1 < argc) seed = argv[++i];
         else if (!strcmp(a, "--bench") && i + 1 < argc) bench = atoi(argv[++i]);
         else if (!strcmp(a, "--time"))
@@ -182,7 +184,8 @@ int main(int argc, char **argv)
 
     if (bench > 0) {
         unsigned long total = 0, best = 0xFFFFFFFFUL, worst = 0;
-        int k;
+        unsigned long full_total = 0, res_total = 0;
+        int k, n_res = 0;
         for (k = 0; k < bench; k++) {
             unsigned long ms;
             conn = w9xtls_connect(ctx, host, port, &err);
@@ -192,15 +195,24 @@ int main(int argc, char **argv)
                 rc = 2; goto done;
             }
             ms = w9xtls_conn_handshake_ms(conn);
-            printf("handshake %d: %lu ms  %s  %s\n", k + 1, ms,
-                   w9xtls_conn_version(conn), w9xtls_conn_cipher(conn));
+            printf("handshake %d: %lu ms  %s  %s%s\n", k + 1, ms,
+                   w9xtls_conn_version(conn), w9xtls_conn_cipher(conn),
+                   w9xtls_conn_resumed(conn) ? "  resumed" : "");
             total += ms;
+            if (w9xtls_conn_resumed(conn)) { n_res++; res_total += ms; }
+            else full_total += ms;
             if (ms < best) best = ms;
             if (ms > worst) worst = ms;
             w9xtls_close(conn);
         }
         printf("avg %lu ms, best %lu ms, worst %lu ms over %d handshakes\n",
                total / (unsigned long)bench, best, worst, bench);
+        if (n_res > 0 && n_res < bench)
+            printf("full handshakes: %d, avg %lu ms; resumed: %d, avg %lu ms\n",
+                   bench - n_res, full_total / (unsigned long)(bench - n_res),
+                   n_res, res_total / (unsigned long)n_res);
+        else if (n_res == 0 && bench > 1 && !opt.no_resumption)
+            printf("no handshake was resumed (server did not offer a session)\n");
         goto done;
     }
 
@@ -211,8 +223,9 @@ int main(int argc, char **argv)
         rc = 2; goto done;
     }
     if (verbose)
-        fprintf(g_diag, "* %s %s, handshake %lu ms\n", w9xtls_conn_version(conn),
-                w9xtls_conn_cipher(conn), w9xtls_conn_handshake_ms(conn));
+        fprintf(g_diag, "* %s %s, handshake %lu ms%s\n", w9xtls_conn_version(conn),
+                w9xtls_conn_cipher(conn), w9xtls_conn_handshake_ms(conn),
+                w9xtls_conn_resumed(conn) ? " (resumed)" : "");
 
     /* Extra headers: -H values plus Connection: close. */
     {

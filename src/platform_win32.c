@@ -290,6 +290,13 @@ unsigned int LowResTimer(void)
     return (unsigned int)(GetTickCount() / 1000UL);
 }
 
+/* wolfSSL (USER_TICKS + WOLFSSL_32BIT_MILLI_TIME): millisecond clock used
+ * for the TLS 1.3 ticket age. Only differences matter; wrapping is fine. */
+unsigned int TimeNowInMilliseconds(void)
+{
+    return (unsigned int)w9xp_ticks_ms();
+}
+
 /* RDTSC exists on Pentium and later, but Windows 9x also runs on a 486,
  * where RDTSC is an illegal instruction. Ask the CPU directly: first check
  * that CPUID exists (the EFLAGS.ID bit, bit 21, can be toggled), then test

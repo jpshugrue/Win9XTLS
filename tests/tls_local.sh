@@ -115,6 +115,16 @@ expect() { # description expected-exit grep-pattern command...
   fi
 }
 
+expect_absent() { # description pattern command...   (exit 0, pattern absent)
+  desc=$1; pat=$2; shift 2
+  out=$("$@" 2>&1); got=$?
+  if [ "$got" -eq 0 ] && ! printf '%s' "$out" | grep -q -- "$pat"; then
+    PASS=$((PASS + 1)); echo "ok   - $desc"
+  else
+    FAIL=$((FAIL + 1)); echo "FAIL - $desc (exit $got)"; printf '%s\n' "$out" | sed 's/^/       /'
+  fi
+}
+
 URL=https://localhost:$PORT/index.html
 G="$W9XGET --seed seed.rnd"
 
@@ -128,6 +138,14 @@ expect "built-in roots don't trust it" 2 "not trusted" $G "$URL"
 expect "hostname mismatch rejected"    2 "not trusted\|match" $G --ca-only --ca ca_ec.pem "https://127.0.0.1:$PORT/index.html"
 expect "insecure mode connects"        0 "Win9XTLS says hello" $G --insecure "https://127.0.0.1:$PORT/index.html"
 expect "benchmark mode"                0 "avg" $G --bench 3 --ca-only --ca ca_ec.pem "$URL"
+expect "TLS 1.3 session resumed"       0 "handshake 2: .*resumed" $G --bench 3 --ca-only --ca ca_ec.pem "$URL"
+expect "TLS 1.3 ticket renewed each time" 0 "handshake 4: .*resumed" $G --bench 4 --ca-only --ca ca_ec.pem "$URL"
+expect "TLS 1.2 session resumed"       0 "handshake 2: .*TLSv1.2.*resumed" $G --bench 3 --tls12 --ca-only --ca ca_ec.pem "$URL"
+expect_absent "--no-resume: full handshakes" "resumed" $G --bench 3 --no-resume --ca-only --ca ca_ec.pem "$URL"
+stop_server
+
+start_server srv_ec.pem srv_ec.key -num_tickets 0 -tls1_3
+expect "server without tickets: full handshakes work" 0 "did not offer" $G --bench 3 --ca-only --ca ca_ec.pem "$URL"
 stop_server
 
 start_server srv_rsa.pem srv_rsa.key

@@ -237,6 +237,18 @@ def main():
     time.sleep(0.3)
     st, h, body, sl = get("http://localhost/hello")
     ok(st == 200 and body.startswith(b"Win9XTLS says hello"), "recovers after server closed a pooled connection", sl)
+    time.sleep(0.2)
+    lines = open(os.path.join(WORK, "proxy.log")).read().splitlines()
+    hello = [l for l in lines if l.startswith("GET http://localhost/hello")]
+    ok(hello and "https-resumed" in hello[-1],
+       "new connection to a known site resumes the TLS session", "\n".join(lines[-4:]))
+
+    # A session is only ever offered to the host it was verified for: the
+    # same server reached by IP address must get a full handshake, and the
+    # certificate (valid for "localhost" only) must be rejected.
+    st, h, body, sl = get("https://127.0.0.1:%d/hello" % P_TLS)
+    ok(st == 502 and b"Certificate problem" in body and b"Win9XTLS says hello" not in body,
+       "session for one host name is not reused for another", body.decode("latin-1")[:300])
 
     # Plain passthrough for explicit ports and IP addresses.
     st, h, body, sl = get("http://127.0.0.1:%d/hello" % P_PLAIN)

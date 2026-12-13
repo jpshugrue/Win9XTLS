@@ -81,7 +81,8 @@ W9XGET -v https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
 W9XGET -v --tls12 https://en.wikipedia.org/
 W9XGET -v https://www.google.com/
 W9XGET -v https://letsencrypt.org/
-W9XGET --bench 5 https://en.wikipedia.org/
+W9XGET --bench 3 --no-resume https://en.wikipedia.org/   (full handshakes)
+W9XGET --bench 5 https://en.wikipedia.org/      (2nd onward should say "resumed")
 W9XGET https://expired.badssl.com/              (must FAIL; may report "not trusted"
                                                   because its old chain ends at a root
                                                   that isn't built in)
@@ -93,7 +94,8 @@ W9XGET -o EARTH.JSN https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
 Things to record for each emulator and for real hardware:
 - **Entropy:** the `entropy N bits` line from `-v`. It must be at least 256;
   note how much comes from jitter alone (try deleting `W9XTLS.RND`).
-- **Handshake time:** from `--bench` (86Box with a period CPU).
+- **Handshake time:** from `--bench` (86Box with a period CPU): full
+  handshakes, and resumed ones (the `full handshakes ... resumed ...` line).
 - **Errors:** any "linked to missing export" loader errors.
   `check-imports` should have caught them, so report them as bugs.
 
@@ -133,4 +135,6 @@ machine's folder.
      `fallback-http`
    - `http://expired.badssl.com/`: must show the **Certificate problem** page
 5. Note in the W9XPROXY window how long first and repeat requests take
-   (`https` vs `https-reused`).
+   (`https` = new connection with a full handshake, `https-resumed` = new
+   connection that resumed an earlier TLS session, `https-reused` = an idle
+   connection reused with no handshake at all).

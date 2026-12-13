@@ -79,6 +79,7 @@ unsigned w9xp_entropy_jitter(unsigned samples); /* high-res timer jitter    */
 
 /* wolfSSL hook (USER_TICKS): seconds counter, need not match the epoch. */
 unsigned int LowResTimer(void);
+unsigned int TimeNowInMilliseconds(void);
 
 /* High-resolution counter for jitter sampling (RDTSC or QPC when present). */
 unsigned long w9xp_hires_counter(void);

@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define W9XTLS_VERSION_STRING "0.1.0"
+#define W9XTLS_VERSION_STRING "0.2.0"
 
 /* ---- Error codes ------------------------------------------------------- */
 #define W9XTLS_OK              0
@@ -57,6 +57,8 @@ typedef struct w9xtls_options {
                                     For lab debugging only; never ship it.  */
     const char   *cipher_list;   /* NULL = library default (ChaCha first)   */
     const char   *alpn;          /* e.g. "http/1.1"; NULL = no ALPN         */
+    int           no_resumption; /* 1 = always do a full handshake (no
+                                    session tickets / session IDs kept)     */
 } w9xtls_options;
 
 typedef struct w9xtls_ctx  w9xtls_ctx;
@@ -91,6 +93,17 @@ int w9xtls_ctx_add_ca_file(w9xtls_ctx *ctx, const char *path); /* DER or PEM */
 /* Number of built-in root certificates compiled in. */
 unsigned w9xtls_builtin_ca_count(void);
 
+/* Session resumption. Each context remembers the TLS session of the last
+ * few hosts it connected to (W9XTLS_SESSION_SLOTS, keyed by exact host and
+ * port), so the next w9xtls_connect() to the same host can skip the key
+ * exchange and certificate-chain check: TLS 1.3 tickets and TLS 1.2
+ * tickets / session IDs. The server decides; when it declines, a normal
+ * full handshake with full verification happens instead. Sessions live in
+ * memory only and are dropped by w9xtls_ctx_free(). This forgets them
+ * now (e.g. after the trust store changes, or to time a cold handshake). */
+#define W9XTLS_SESSION_SLOTS 8
+void w9xtls_ctx_forget_sessions(w9xtls_ctx *ctx);
+
 /* ---- Connections ------------------------------------------------------- */
 
 /* Resolve, connect, handshake, verify chain and hostname (SNI is sent).
@@ -111,13 +124,16 @@ int  w9xtls_write_all(w9xtls_conn *c, const void *buf, int len);
  * unread data, peer has not closed), 0 if it should be discarded. */
 int  w9xtls_conn_alive(w9xtls_conn *c);
 
-/* Send close_notify (best effort) and free the connection. */
+/* Send close_notify (best effort) and free the connection. Close every
+ * connection before freeing the context it came from. */
 void w9xtls_close(w9xtls_conn *c);
 
 /* Connection details. */
 const char   *w9xtls_conn_version(w9xtls_conn *c);   /* "TLSv1.3" ...      */
 const char   *w9xtls_conn_cipher(w9xtls_conn *c);
 unsigned long w9xtls_conn_handshake_ms(w9xtls_conn *c);
+/* 1 if this connection resumed an earlier session (abbreviated handshake). */
+int           w9xtls_conn_resumed(w9xtls_conn *c);
 
 /* ---- Diagnostics ------------------------------------------------------- */
 

@@ -25,7 +25,9 @@
 - [ ] Profile the slower Wikipedia/Let's Encrypt handshakes on the
       Pentium 166 (likely certificate-chain verification, e.g. P-384 or RSA
       signatures) and tune `WOLFSSL_SP_*` if worthwhile
-- [ ] TLS session resumption, so W9XPROXY and apps skip repeat handshakes
+- [x] TLS session resumption (TLS 1.3 tickets, TLS 1.2 tickets / session
+      IDs), so W9XPROXY and apps skip repeat handshakes; native tests pass
+- [ ] Measure resumed handshakes on the Pentium 166 (`W9XGET --bench 5`)
 - [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence)
 - [ ] MinGW build checked with `check-imports` and run on Win9x
 
@@ -68,7 +70,6 @@
 - [ ] Optional HTML simplification for modern pages (strip scripts, etc.)
 
 ## 0.4: nicer for applications
-- [ ] TLS session resumption (tickets) to skip full handshakes on reconnect
 - [ ] Connection reuse (HTTP keep-alive) helper
 - [ ] Redirect following and gzip decoding (zlib) in a `w9xfetch` layer
 - [ ] Optional non-blocking API for GUI apps (message-loop friendly)

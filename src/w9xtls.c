@@ -20,6 +20,7 @@
 #include "w9x_entropy.h"
 #include "w9x_pem.h"
 #include "w9x_ca_bundle.h"
+#include "w9x_sha256.h"
 
 #define DEFAULT_TIMEOUT_MS 30000UL
 #define MAX_CA_FILE        (1024L * 1024L)
@@ -36,18 +37,40 @@ static const char DEFAULT_CIPHERS[] =
     "ECDHE-ECDSA-AES256-GCM-SHA384:"
     "ECDHE-RSA-AES256-GCM-SHA384";
 
+#define MAX_HOST 256
+
+/* One remembered TLS session. Resumption skips certificate verification,
+ * so an entry is only ever offered to the exact host:port it was verified
+ * for, and only within the context (trust store, verify mode) that made it. */
+struct sess_slot {
+    WOLFSSL_SESSION *sess;      /* our own copy (wolfSSL_SESSION_dup)       */
+    unsigned long    stamp;     /* w9xp_ticks_ms() when stored              */
+    unsigned short   port;
+    char             host[MAX_HOST];
+};
+
 struct w9xtls_ctx {
-    WOLFSSL_CTX   *wctx;
-    w9xtls_options opt;
-    char           alpn[64];
+    WOLFSSL_CTX     *wctx;
+    w9xtls_options   opt;
+    char             alpn[64];
+    struct sess_slot slots[W9XTLS_SESSION_SLOTS];
 };
 
 struct w9xtls_conn {
     WOLFSSL      *ssl;
+    w9xtls_ctx   *ctx;
     w9xp_sock     sock;
     unsigned long timeout_ms;
     unsigned long handshake_ms;
     int           io_status;    /* last W9XP_* result seen by the callbacks */
+    int           resumed;      /* abbreviated handshake                    */
+    int           sess_saved;   /* session already stored in ctx->slots     */
+    int           did_read;     /* w9xtls_read has been called              */
+    word32        hs_ticket_len;/* TLS 1.3: ticket held when the handshake
+                                   ended (the one we offered, if any) ...  */
+    unsigned char hs_ticket_md[W9X_SHA256_LEN]; /* ... and its digest      */
+    unsigned short port;
+    char          host[MAX_HOST];
 };
 
 static int  g_initialised;
@@ -301,6 +324,10 @@ w9xtls_ctx *w9xtls_ctx_new(const w9xtls_options *opt)
     wolfSSL_CTX_UseSupportedCurve(ctx->wctx, WOLFSSL_ECC_SECP256R1);
     wolfSSL_CTX_UseSupportedCurve(ctx->wctx, WOLFSSL_ECC_SECP384R1);
 
+    /* Ask for RFC 5077 tickets on TLS 1.2 too (TLS 1.3 always uses them). */
+    if (!ctx->opt.no_resumption)
+        wolfSSL_CTX_UseSessionTicket(ctx->wctx);
+
     if (ctx->opt.insecure_no_verify)
         wolfSSL_CTX_set_verify(ctx->wctx, WOLFSSL_VERIFY_NONE, NULL);
     else
@@ -313,9 +340,143 @@ w9xtls_ctx *w9xtls_ctx_new(const w9xtls_options *opt)
     return ctx;
 }
 
+/* ---------------------------------------------------------------------- */
+/* Session cache                                                          */
+/* ---------------------------------------------------------------------- */
+
+static int host_eq(const char *a, const char *b)
+{
+    for (;; a++, b++) {
+        int ca = (unsigned char)*a, cb = (unsigned char)*b;
+        if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+        if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+        if (ca != cb) return 0;
+        if (ca == 0) return 1;
+    }
+}
+
+static void slot_clear(struct sess_slot *sl)
+{
+    if (sl->sess) wolfSSL_SESSION_free(sl->sess);
+    memset(sl, 0, sizeof(*sl));
+}
+
+void w9xtls_ctx_forget_sessions(w9xtls_ctx *ctx)
+{
+    int i;
+    if (ctx == NULL) return;
+    for (i = 0; i < W9XTLS_SESSION_SLOTS; i++) slot_clear(&ctx->slots[i]);
+}
+
+/* Remove and return the stored session for host:port (the caller owns it).
+ * Entries are single-use: TLS 1.3 tickets should not be replayed, and the
+ * new connection stores a fresh session once it has one. */
+static WOLFSSL_SESSION *sess_take(w9xtls_ctx *ctx, const char *host,
+                                  unsigned short port)
+{
+    int i;
+    for (i = 0; i < W9XTLS_SESSION_SLOTS; i++) {
+        struct sess_slot *sl = &ctx->slots[i];
+        if (sl->sess != NULL && sl->port == port && host_eq(sl->host, host)) {
+            WOLFSSL_SESSION *s = sl->sess;
+            sl->sess = NULL;
+            slot_clear(sl);
+            return s;
+        }
+    }
+    return NULL;
+}
+
+/* Store a copy of the connection's session, replacing any older one for the
+ * same host, else an empty slot, else the oldest. */
+static void sess_store(w9xtls_conn *c)
+{
+    w9xtls_ctx *ctx = c->ctx;
+    WOLFSSL_SESSION *cur, *copy;
+    struct sess_slot *sl = NULL;
+    unsigned long now, best_age = 0;
+    int i;
+
+    cur = wolfSSL_get1_session(c->ssl);
+    if (cur == NULL) return;
+    copy = wolfSSL_SESSION_dup(cur);
+    wolfSSL_SESSION_free(cur);
+    if (copy == NULL) return;
+
+    now = w9xp_ticks_ms();
+    for (i = 0; i < W9XTLS_SESSION_SLOTS && sl == NULL; i++) {
+        struct sess_slot *t = &ctx->slots[i];
+        if (t->sess != NULL && t->port == c->port && host_eq(t->host, c->host))
+            sl = t;
+    }
+    for (i = 0; i < W9XTLS_SESSION_SLOTS && sl == NULL; i++)
+        if (ctx->slots[i].sess == NULL) sl = &ctx->slots[i];
+    if (sl == NULL) {
+        for (i = 0; i < W9XTLS_SESSION_SLOTS; i++) {
+            unsigned long age = now - ctx->slots[i].stamp;
+            if (sl == NULL || age > best_age) { sl = &ctx->slots[i]; best_age = age; }
+        }
+    }
+    slot_clear(sl);
+    sl->sess = copy;
+    sl->stamp = now;
+    sl->port = c->port;
+    strcpy(sl->host, c->host);
+    c->sess_saved = 1;
+}
+
+/* Length and SHA-256 of the session's current ticket (0 = none). */
+static word32 ticket_digest(w9xtls_conn *c, unsigned char md[W9X_SHA256_LEN])
+{
+    word32 len = 0;
+    unsigned char *buf;
+
+    memset(md, 0, W9X_SHA256_LEN);
+    /* With a NULL buffer and zero size this only reports the length. */
+    wolfSSL_get_SessionTicket(c->ssl, NULL, &len);
+    if (len == 0) return 0;
+    buf = (unsigned char *)malloc(len);
+    if (buf == NULL) return 0;
+    if (wolfSSL_get_SessionTicket(c->ssl, buf, &len) != WOLFSSL_SUCCESS)
+        len = 0;
+    w9x_sha256(buf, len, md);
+    free(buf);
+    return len;
+}
+
+/* At the end of a TLS 1.3 handshake, remember which ticket the session
+ * holds: after resumption it is still the one we just used, and only a
+ * different (new) ticket is worth keeping. */
+static void sess_note_handshake(w9xtls_conn *c)
+{
+    if (wolfSSL_version(c->ssl) == TLS1_3_VERSION)
+        c->hs_ticket_len = ticket_digest(c, c->hs_ticket_md);
+}
+
+/* Called after the handshake and after reads. TLS 1.2 sessions are usable
+ * as soon as the handshake ends; a TLS 1.3 session only once the server's
+ * NewSessionTicket (sent after the handshake) has been processed. */
+static void sess_maybe_store(w9xtls_conn *c)
+{
+    unsigned char md[W9X_SHA256_LEN];
+    word32 len;
+
+    if (c->sess_saved || c->ctx == NULL || c->ctx->opt.no_resumption) return;
+    if (wolfSSL_version(c->ssl) != TLS1_3_VERSION) {
+        sess_store(c);
+        return;
+    }
+    len = ticket_digest(c, md);
+    if (len == 0) return;
+    if (len == c->hs_ticket_len && memcmp(md, c->hs_ticket_md, sizeof(md)) == 0)
+        return;                 /* still the ticket we offered */
+    sess_store(c);
+}
+
 void w9xtls_ctx_free(w9xtls_ctx *ctx)
 {
     if (ctx == NULL) return;
+    w9xtls_ctx_forget_sessions(ctx);
     if (ctx->wctx) wolfSSL_CTX_free(ctx->wctx);
     free(ctx);
 }
@@ -391,44 +552,52 @@ static int map_wolf_error(w9xtls_conn *c, int werr)
     }
 }
 
-w9xtls_conn *w9xtls_connect(w9xtls_ctx *ctx, const char *host,
-                            unsigned short port, int *err)
+static void conn_free(w9xtls_conn *c)
+{
+    if (c->ssl) wolfSSL_free(c->ssl);
+    if (c->sock != W9XP_BAD_SOCK) w9xp_sock_close(c->sock);
+    free(c);
+}
+
+/* One attempt: TCP connect, then a TLS handshake that offers `sess` (may be
+ * NULL; ownership passes to this function). */
+static w9xtls_conn *connect_once(w9xtls_ctx *ctx, const char *host,
+                                 unsigned short port, unsigned long addr,
+                                 WOLFSSL_SESSION *sess, int *err)
 {
     w9xtls_conn *c;
-    unsigned long addr, t0;
-    int r, dummy;
-
-    if (err == NULL) err = &dummy;
-    *err = W9XTLS_OK;
-    g_detail[0] = '\0';
-    if (ctx == NULL || host == NULL || *host == '\0') { *err = W9XTLS_ERR_ARG; return NULL; }
-    if (!g_initialised) { *err = W9XTLS_ERR_INIT; return NULL; }
+    unsigned long t0;
+    int r;
 
     c = (w9xtls_conn *)calloc(1, sizeof(*c));
-    if (c == NULL) { *err = W9XTLS_ERR_NOMEM; return NULL; }
+    if (c == NULL) {
+        if (sess) wolfSSL_SESSION_free(sess);
+        *err = W9XTLS_ERR_NOMEM; return NULL;
+    }
     c->sock = W9XP_BAD_SOCK;
+    c->ctx = ctx;
+    c->port = port;
+    strcpy(c->host, host);
     c->timeout_ms = ctx->opt.timeout_ms;
 
     t0 = w9xp_ticks_ms();
-    r = w9xp_resolve4(host, &addr);
-    if (r != W9XP_OK) {
-        set_detail("could not resolve", host);
-        *err = W9XTLS_ERR_RESOLVE; free(c); return NULL;
-    }
     r = w9xp_tcp_connect(addr, port, c->timeout_ms, &c->sock);
     if (r != W9XP_OK) {
         char num[40];
         sprintf(num, "OS error %d", w9xp_last_os_error());
         set_detail(r == W9XP_TIMEOUT ? "connect timed out" : "connect failed", num);
         *err = r == W9XP_TIMEOUT ? W9XTLS_ERR_TIMEOUT : W9XTLS_ERR_CONNECT;
-        free(c); return NULL;
+        c->sock = W9XP_BAD_SOCK;
+        if (sess) wolfSSL_SESSION_free(sess);
+        conn_free(c); return NULL;
     }
 
     c->ssl = wolfSSL_new(ctx->wctx);
     if (c->ssl == NULL) {
         set_detail("wolfSSL_new failed (RNG seeding or memory)", NULL);
         *err = W9XTLS_ERR_NOMEM;
-        w9xp_sock_close(c->sock); free(c); return NULL;
+        if (sess) wolfSSL_SESSION_free(sess);
+        conn_free(c); return NULL;
     }
     wolfSSL_SSLSetIORecv(c->ssl, io_recv);
     wolfSSL_SSLSetIOSend(c->ssl, io_send);
@@ -447,10 +616,8 @@ w9xtls_conn *w9xtls_connect(w9xtls_ctx *ctx, const char *host,
         if (r != WOLFSSL_SUCCESS) {
             set_detail("cannot verify this host name", host);
             *err = W9XTLS_ERR_VERIFY;
-            wolfSSL_free(c->ssl);
-            w9xp_sock_close(c->sock);
-            free(c);
-            return NULL;
+            if (sess) wolfSSL_SESSION_free(sess);
+            conn_free(c); return NULL;
         }
     }
     if (ctx->alpn[0])
@@ -461,15 +628,62 @@ w9xtls_conn *w9xtls_connect(w9xtls_ctx *ctx, const char *host,
     if (ctx->opt.max_version != W9XTLS_TLS12)
         wolfSSL_UseKeyShare(c->ssl, WOLFSSL_ECC_X25519);
 
+    if (sess != NULL) {
+        /* set_session takes its own reference; it refuses expired sessions,
+         * in which case we simply do a full handshake. */
+        wolfSSL_set_session(c->ssl, sess);
+        wolfSSL_SESSION_free(sess);
+    }
+
     r = wolfSSL_connect(c->ssl);
     if (r != WOLFSSL_SUCCESS) {
         *err = map_wolf_error(c, wolfSSL_get_error(c->ssl, r));
-        wolfSSL_free(c->ssl);
-        w9xp_sock_close(c->sock);
-        free(c);
+        conn_free(c);
         return NULL;
     }
     c->handshake_ms = w9xp_ticks_ms() - t0;
+    c->resumed = wolfSSL_session_reused(c->ssl) ? 1 : 0;
+    if (!ctx->opt.no_resumption) {
+        sess_note_handshake(c);
+        sess_maybe_store(c);
+    }
+    return c;
+}
+
+w9xtls_conn *w9xtls_connect(w9xtls_ctx *ctx, const char *host,
+                            unsigned short port, int *err)
+{
+    w9xtls_conn *c;
+    WOLFSSL_SESSION *sess = NULL;
+    unsigned long addr, t0;
+    int r, dummy;
+
+    if (err == NULL) err = &dummy;
+    *err = W9XTLS_OK;
+    g_detail[0] = '\0';
+    if (ctx == NULL || host == NULL || *host == '\0') { *err = W9XTLS_ERR_ARG; return NULL; }
+    if (strlen(host) >= MAX_HOST) { set_detail("host name too long", NULL); *err = W9XTLS_ERR_ARG; return NULL; }
+    if (!g_initialised) { *err = W9XTLS_ERR_INIT; return NULL; }
+
+    t0 = w9xp_ticks_ms();
+    r = w9xp_resolve4(host, &addr);
+    if (r != W9XP_OK) {
+        set_detail("could not resolve", host);
+        *err = W9XTLS_ERR_RESOLVE; return NULL;
+    }
+
+    if (!ctx->opt.no_resumption)
+        sess = sess_take(ctx, host, port);
+    c = connect_once(ctx, host, port, addr, sess, err);
+    if (c == NULL && sess != NULL &&
+        (*err == W9XTLS_ERR_HANDSHAKE || *err == W9XTLS_ERR_IO)) {
+        /* A server that mishandles resumption should not cost the caller a
+         * failed request: try once more with a full handshake. Certificate
+         * and timeout errors are reported as they are. */
+        *err = W9XTLS_OK;
+        c = connect_once(ctx, host, port, addr, NULL, err);
+    }
+    if (c != NULL) c->handshake_ms = w9xp_ticks_ms() - t0;
     return c;
 }
 
@@ -477,7 +691,9 @@ int w9xtls_read(w9xtls_conn *c, void *buf, int len)
 {
     int r, e;
     if (c == NULL || buf == NULL || len <= 0) return W9XTLS_ERR_ARG;
+    c->did_read = 1;
     r = wolfSSL_read(c->ssl, buf, len);
+    if (!c->sess_saved) sess_maybe_store(c);
     if (r > 0) return r;
     e = wolfSSL_get_error(c->ssl, r);
     if (e == WOLFSSL_ERROR_ZERO_RETURN || e == ZERO_RETURN) return 0;
@@ -535,6 +751,17 @@ void w9xtls_close(w9xtls_conn *c)
     if (c == NULL) return;
     if (c->ssl) {
         unsigned long saved = c->timeout_ms;
+        if (!c->sess_saved && c->ctx != NULL && !c->ctx->opt.no_resumption &&
+            !c->did_read && wolfSSL_version(c->ssl) == TLS1_3_VERSION) {
+            /* Closed without ever reading (e.g. a handshake benchmark): the
+             * server's NewSessionTicket arrives about one round trip after
+             * the handshake. Wait briefly for it so it can be kept. Normal
+             * HTTP use never gets here: reading the response processes it. */
+            char b;
+            c->timeout_ms = 250;
+            wolfSSL_peek(c->ssl, &b, 1);
+            sess_maybe_store(c);
+        }
         c->timeout_ms = 2000;       /* don't hang on a dead peer at exit   */
         wolfSSL_shutdown(c->ssl);
         c->timeout_ms = saved;
@@ -558,4 +785,9 @@ const char *w9xtls_conn_cipher(w9xtls_conn *c)
 unsigned long w9xtls_conn_handshake_ms(w9xtls_conn *c)
 {
     return c ? c->handshake_ms : 0;
+}
+
+int w9xtls_conn_resumed(w9xtls_conn *c)
+{
+    return c ? c->resumed : 0;
 }

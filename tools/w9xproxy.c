@@ -47,7 +47,7 @@
 #include "w9x_platform.h"
 #include "w9x_entropy.h"
 
-#define PROXY_VERSION     "0.1.0"
+#define PROXY_VERSION     "0.2.0"
 #define MAX_REQ_HEAD      16384
 #define MAX_REQ_BODY      (8L * 1024L * 1024L)
 #define POOL_SIZE         8
@@ -76,7 +76,7 @@ static struct {
 } cfg;
 
 static w9xtls_ctx   *g_ctx;
-static unsigned long g_start_ms, g_requests, g_handshakes, g_reused, g_errors;
+static unsigned long g_start_ms, g_requests, g_handshakes, g_resumed, g_reused, g_errors;
 static char          g_reqbuf[MAX_REQ_HEAD + 1];
 
 /* ---------------------------------------------------------------------- */
@@ -382,6 +382,7 @@ static int up_open(upstream *u, int tls, const char *host, unsigned short port)
         u->t = w9xtls_connect(g_ctx, host, port, &err);
         if (u->t == NULL) return err;
         g_handshakes++;
+        if (w9xtls_conn_resumed(u->t)) g_resumed++;
     } else {
         unsigned long addr;
         int r;
@@ -716,11 +717,11 @@ static void send_status(client_out *co)
     sprintf(buf, "<TR><TD>Entropy pool</TD><TD>%u bits</TD></TR>\n"
                  "<TR><TD>Uptime</TD><TD>%lu s</TD></TR>\n"
                  "<TR><TD>Requests</TD><TD>%lu</TD></TR>\n"
-                 "<TR><TD>TLS handshakes</TD><TD>%lu</TD></TR>\n"
+                 "<TR><TD>TLS handshakes (resumed)</TD><TD>%lu (%lu)</TD></TR>\n"
                  "<TR><TD>Reused connections</TD><TD>%lu</TD></TR>\n"
                  "<TR><TD>Idle connections</TD><TD>%d of %d</TD></TR>\n"
                  "<TR><TD>Errors</TD><TD>%lu</TD></TR>\n",
-            w9x_entropy_bits(), up, g_requests, g_handshakes, g_reused,
+            w9x_entropy_bits(), up, g_requests, g_handshakes, g_resumed, g_reused,
             pool_count(), POOL_SIZE, g_errors);
     co_str(co, buf);
     sprintf(buf, "<TR><TD>Rewrite https links</TD><TD>%s</TD></TR>\n"
@@ -950,7 +951,9 @@ static void handle_client(w9xp_sock cs)
     } else if (rc != W9XHTTP_OK) {
         g_errors++;            /* partial page already sent: just close */
     }
-    if (!*how) how = tls ? (reused ? "https-reused" : "https") : "http";
+    if (!*how)
+        how = !tls ? "http" : reused ? "https-reused" :
+              w9xtls_conn_resumed(u.t) ? "https-resumed" : "https";
     if (rl.abandoned && !cfg.quiet) {
         printf("    browser stopped reading; %s\n",
                rc == W9XHTTP_OK && resp.keep_alive ?

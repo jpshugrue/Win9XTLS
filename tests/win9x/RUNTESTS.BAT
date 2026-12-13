@@ -38,7 +38,8 @@ ECHO [6] Let's Encrypt >> %OUT%
 IF ERRORLEVEL 1 ECHO     FAILED >> %OUT%
 IF NOT ERRORLEVEL 1 ECHO     OK >> %OUT%
 
-ECHO [7] handshake benchmark >> %OUT%
+ECHO [7] handshake benchmark (full, then with session resumption) >> %OUT%
+%G% --bench 3 --no-resume https://en.wikipedia.org/ >> %OUT%
 %G% --bench 5 https://en.wikipedia.org/ >> %OUT%
 
 ECHO [8] expired certificate (must FAIL) >> %OUT%

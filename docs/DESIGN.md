@@ -26,6 +26,7 @@ Windows 9x builds use the same file, so what you test is what you ship.
 | Server auth | Full chain verification plus host name (SNI always sent); IP hosts checked against IP SANs |
 | Failure mode | Fail closed: if a check can't be set up, the connection is refused |
 | Trust store | 40 roots compiled in (about 38 KB) (see `certs/MANIFEST.md`); apps can add more |
+| Session resumption | Per context, in memory only, 8 slots keyed by exact host and port (resumption skips certificate checks, so a session is only offered to the name it was verified for). TLS 1.3 tickets are single-use and replaced by the new ticket from each connection; TLS 1.2 uses tickets or session IDs. If a resumption attempt fails mid-handshake, one full handshake is tried before reporting an error. `no_resumption` turns it off |
 | Revocation | Not checked (no OCSP/CRL). Same as most embedded clients; short-lived certificates limit the exposure |
 | Client certificates | Not supported (client only, `NO_WOLFSSL_SERVER`) |
 

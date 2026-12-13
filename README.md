@@ -47,8 +47,8 @@ every on-target test passes on all three.
 |---|---|
 | Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
-| End-to-end TLS tests against local OpenSSL / Python servers | 21/21 passing |
-| W9XPROXY end-to-end tests (native) | 39/39 passing |
+| End-to-end TLS tests against local OpenSSL / Python servers | 26/26 passing |
+| W9XPROXY end-to-end tests (native) | 41/41 passing |
 | Open Watcom v2 cross-build → `W9XGET.EXE` (~760 KB) | builds |
 | Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections) | **10/10 passing** (~0.5 s handshakes, 530–609 bits entropy) |
@@ -61,6 +61,8 @@ The local TLS tests cover:
 - Rejection of untrusted CAs.
 - Detecting expired certificates and reporting a clock hint.
 - Version negotiation and refusal when versions don't match.
+- Session resumption on TLS 1.3 and 1.2, ticket renewal, `--no-resume`, and
+  servers that issue no tickets.
 - HEAD requests, chunked responses, and a byte-exact 1 MiB download.
 
 ## Quick start (on a Mac or Linux)
@@ -93,7 +95,9 @@ On Windows 9x:
 ```
 W9XGET --time                           check the clock (SNTP)
 W9XGET -v https://en.wikipedia.org/     fetch a page
-W9XGET --bench 5 https://www.google.com/  time 5 handshakes
+W9XGET --bench 5 https://www.google.com/  time 5 handshakes (2nd onward
+                                        are resumed; add --no-resume to
+                                        time full handshakes only)
 W9XGET --list-cas                       list the built-in roots
 ```
 
@@ -121,6 +125,9 @@ addresses with **`http://`**.
   plain HTTP unless you pass `--no-fallback`.
 - **Connections are reused** (up to 8 idle), so a page with many images
   costs one handshake rather than one per image.
+- **New connections to a site already visited resume the TLS session**
+  (`https-resumed` in the log), skipping the key exchange and the
+  certificate-chain check, the slow part on a Pentium.
 - **`http://w9xproxy/`** shows a status page.
 - **Some sites block 1990s browsers by their User-Agent** (they answer 403).
   `W9XPROXY --user-agent "Mozilla/5.0 ..."` sends a modern one instead.
