@@ -13,6 +13,7 @@
 #include <wolfssl/ssl.h>
 #include <wolfssl/wolfio.h>
 #include <wolfssl/error-ssl.h>
+#include <wolfssl/internal.h>  /* WOLFSSL_SESSION.timeout (see sess_store) */
 #include <wolfssl/wolfcrypt/error-crypt.h>
 
 #include "w9xtls.h"
@@ -66,9 +67,11 @@ struct w9xtls_conn {
     int           resumed;      /* abbreviated handshake                    */
     int           sess_saved;   /* session already stored in ctx->slots     */
     int           did_read;     /* w9xtls_read has been called              */
-    word32        hs_ticket_len;/* TLS 1.3: ticket held when the handshake
-                                   ended (the one we offered, if any) ...  */
-    unsigned char hs_ticket_md[W9X_SHA256_LEN]; /* ... and its digest      */
+    word32        offer_len;    /* TLS 1.3: length and digest of the ticket */
+    unsigned char offer_md[W9X_SHA256_LEN]; /* we offered (0 = none)       */
+    WOLFSSL_SESSION *spare;     /* copy of the offered session, put back if
+                                   a resumed TLS 1.3 connection brings no
+                                   new ticket                              */
     unsigned short port;
     char          host[MAX_HOST];
 };
@@ -402,6 +405,14 @@ static void sess_store(w9xtls_conn *c)
     copy = wolfSSL_SESSION_dup(cur);
     wolfSSL_SESSION_free(cur);
     if (copy == NULL) return;
+    /* A TLS 1.2 ticket lifetime hint of 0 means "unspecified" (RFC 5077;
+     * Go servers send it), but wolfSSL would treat the session as already
+     * expired. Use two hours; a server that has forgotten the session just
+     * answers with a full handshake. (In TLS 1.3, 0 really means "don't
+     * reuse", so it is left alone.) */
+    if (wolfSSL_version(c->ssl) != TLS1_3_VERSION && copy->timeout == 0)
+        copy->timeout = 7200;   /* no public setter in this wolfSSL profile */
+    if (c->spare) { wolfSSL_SESSION_free(c->spare); c->spare = NULL; }
 
     now = w9xp_ticks_ms();
     for (i = 0; i < W9XTLS_SESSION_SLOTS && sl == NULL; i++) {
@@ -444,13 +455,34 @@ static word32 ticket_digest(w9xtls_conn *c, unsigned char md[W9X_SHA256_LEN])
     return len;
 }
 
-/* At the end of a TLS 1.3 handshake, remember which ticket the session
- * holds: after resumption it is still the one we just used, and only a
- * different (new) ticket is worth keeping. */
-static void sess_note_handshake(w9xtls_conn *c)
+/* Put the offered session back after a resumed TLS 1.3 connection that
+ * received no new ticket. Some servers never issue a fresh ticket on a
+ * resumed connection; reusing the old one is then the only way to keep
+ * resuming (the server is free to refuse it: that costs a full handshake,
+ * which is what would happen anyway). */
+static void sess_restore_spare(w9xtls_conn *c)
 {
-    if (wolfSSL_version(c->ssl) == TLS1_3_VERSION)
-        c->hs_ticket_len = ticket_digest(c, c->hs_ticket_md);
+    WOLFSSL_SESSION *sp = c->spare;
+    struct sess_slot *sl = NULL;
+    int i;
+
+    c->spare = NULL;
+    if (sp == NULL) return;
+    if (c->sess_saved || c->ctx == NULL) { wolfSSL_SESSION_free(sp); return; }
+    for (i = 0; i < W9XTLS_SESSION_SLOTS && sl == NULL; i++) {
+        struct sess_slot *t = &c->ctx->slots[i];
+        if (t->sess != NULL && t->port == c->port && host_eq(t->host, c->host))
+            sl = t;             /* another connection stored a newer one */
+    }
+    if (sl != NULL) { wolfSSL_SESSION_free(sp); return; }
+    for (i = 0; i < W9XTLS_SESSION_SLOTS && sl == NULL; i++)
+        if (c->ctx->slots[i].sess == NULL) sl = &c->ctx->slots[i];
+    if (sl == NULL) { wolfSSL_SESSION_free(sp); return; }
+    sl->sess = sp;
+    sl->stamp = w9xp_ticks_ms();
+    sl->port = c->port;
+    strcpy(sl->host, c->host);
+    c->sess_saved = 1;
 }
 
 /* Called after the handshake and after reads. TLS 1.2 sessions are usable
@@ -468,7 +500,7 @@ static void sess_maybe_store(w9xtls_conn *c)
     }
     len = ticket_digest(c, md);
     if (len == 0) return;
-    if (len == c->hs_ticket_len && memcmp(md, c->hs_ticket_md, sizeof(md)) == 0)
+    if (len == c->offer_len && memcmp(md, c->offer_md, sizeof(md)) == 0)
         return;                 /* still the ticket we offered */
     sess_store(c);
 }
@@ -554,6 +586,7 @@ static int map_wolf_error(w9xtls_conn *c, int werr)
 
 static void conn_free(w9xtls_conn *c)
 {
+    if (c->spare) wolfSSL_SESSION_free(c->spare);
     if (c->ssl) wolfSSL_free(c->ssl);
     if (c->sock != W9XP_BAD_SOCK) w9xp_sock_close(c->sock);
     free(c);
@@ -630,8 +663,13 @@ static w9xtls_conn *connect_once(w9xtls_ctx *ctx, const char *host,
 
     if (sess != NULL) {
         /* set_session takes its own reference; it refuses expired sessions,
-         * in which case we simply do a full handshake. */
-        wolfSSL_set_session(c->ssl, sess);
+         * in which case we simply do a full handshake. Remember which ticket
+         * is offered: any other ticket seen later is a new one from the
+         * server, whenever it arrives (even during the handshake). */
+        if (wolfSSL_set_session(c->ssl, sess) == WOLFSSL_SUCCESS) {
+            c->offer_len = ticket_digest(c, c->offer_md);
+            c->spare = wolfSSL_SESSION_dup(sess);
+        }
         wolfSSL_SESSION_free(sess);
     }
 
@@ -643,10 +681,12 @@ static w9xtls_conn *connect_once(w9xtls_ctx *ctx, const char *host,
     }
     c->handshake_ms = w9xp_ticks_ms() - t0;
     c->resumed = wolfSSL_session_reused(c->ssl) ? 1 : 0;
-    if (!ctx->opt.no_resumption) {
-        sess_note_handshake(c);
-        sess_maybe_store(c);
+    if (!c->resumed || wolfSSL_version(c->ssl) != TLS1_3_VERSION) {
+        /* the spare is only needed for a resumed TLS 1.3 connection */
+        if (c->spare) { wolfSSL_SESSION_free(c->spare); c->spare = NULL; }
     }
+    if (!ctx->opt.no_resumption)
+        sess_maybe_store(c);
     return c;
 }
 
@@ -693,7 +733,13 @@ int w9xtls_read(w9xtls_conn *c, void *buf, int len)
     if (c == NULL || buf == NULL || len <= 0) return W9XTLS_ERR_ARG;
     c->did_read = 1;
     r = wolfSSL_read(c->ssl, buf, len);
-    if (!c->sess_saved) sess_maybe_store(c);
+    if (!c->sess_saved) {
+        sess_maybe_store(c);
+        /* Response data has arrived; a server that issues tickets sends
+         * them before it. None came, so let other connections reuse the
+         * offered session now rather than when this one is closed. */
+        if (r > 0 && !c->sess_saved) sess_restore_spare(c);
+    }
     if (r > 0) return r;
     e = wolfSSL_get_error(c->ssl, r);
     if (e == WOLFSSL_ERROR_ZERO_RETURN || e == ZERO_RETURN) return 0;
@@ -762,6 +808,7 @@ void w9xtls_close(w9xtls_conn *c)
             wolfSSL_peek(c->ssl, &b, 1);
             sess_maybe_store(c);
         }
+        sess_restore_spare(c);
         c->timeout_ms = 2000;       /* don't hang on a dead peer at exit   */
         wolfSSL_shutdown(c->ssl);
         c->timeout_ms = saved;

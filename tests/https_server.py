@@ -121,7 +121,18 @@ def main():
         cert, key, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(cert, key)
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        server_class = http.server.ThreadingHTTPServer
+        if "--tickets-once" in sys.argv[4:]:
+            # TLS 1.3 tickets on the first connection only, like servers that
+            # never send a fresh ticket on a resumed connection (seen with
+            # Wikipedia); the first tickets stay valid for reuse.
+            class OnceServer(http.server.ThreadingHTTPServer):
+                def get_request(self):
+                    r = super().get_request()
+                    ctx.num_tickets = 0
+                    return r
+            server_class = OnceServer
+        srv = server_class(("127.0.0.1", port), Handler)
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     print("big sha256", hashlib.sha256(BIG).hexdigest(), flush=True)
     srv.serve_forever()

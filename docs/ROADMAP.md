@@ -27,7 +27,13 @@
       signatures) and tune `WOLFSSL_SP_*` if worthwhile
 - [x] TLS session resumption (TLS 1.3 tickets, TLS 1.2 tickets / session
       IDs), so W9XPROXY and apps skip repeat handshakes; native tests pass
-- [ ] Measure resumed handshakes on the Pentium 166 (`W9XGET --bench 5`)
+- [x] Measured on the Pentium 166 against Wikipedia: full handshakes avg
+      1263 ms, resumed 180 ms (7x faster). Only every other handshake
+      resumed, because Wikipedia sends no new ticket on a resumed
+      connection; fixed by keeping the used ticket in that case (and TLS 1.2
+      tickets with a 0 lifetime hint, from Go servers, now work too)
+- [ ] Confirm every handshake after the first resumes on the P166, and
+      `https-resumed` in the W9XPROXY log
 - [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence)
 - [ ] MinGW build checked with `check-imports` and run on Win9x
 

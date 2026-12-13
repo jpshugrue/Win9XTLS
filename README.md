@@ -40,20 +40,20 @@ speed and for the RDTSC timer used in entropy gathering.
 
 ## Status
 
-Version 0.1. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
+Version 0.2. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
 every on-target test passes on all three.
 
 | What | State |
 |---|---|
 | Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
-| End-to-end TLS tests against local OpenSSL / Python servers | 26/26 passing |
-| W9XPROXY end-to-end tests (native) | 41/41 passing |
+| End-to-end TLS tests against local OpenSSL / Python servers | 29/29 passing |
+| W9XPROXY end-to-end tests (native) | 42/42 passing |
 | Open Watcom v2 cross-build → `W9XGET.EXE` (~760 KB) | builds |
 | Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections) | **10/10 passing** (~0.5 s handshakes, 530–609 bits entropy) |
 | Windows ME in 86Box: `RUNTESTS.BAT` | **10/10 passing** (avg 490 ms handshakes) |
-| Windows 95 OSR2 + Winsock 2 update, Pentium (P54C) 166 MHz: `RUNTESTS.BAT` | **10/10 passing**, cold and warm start (avg ~1.3 s handshakes) |
+| Windows 95 OSR2 + Winsock 2 update, Pentium (P54C) 166 MHz: `RUNTESTS.BAT` | **10/10 passing**, cold and warm start (avg ~1.3 s full handshakes, ~0.18 s resumed) |
 
 The local TLS tests cover:
 - TLS 1.3 and TLS 1.2, with ECDSA and RSA-PSS server keys.
@@ -61,8 +61,9 @@ The local TLS tests cover:
 - Rejection of untrusted CAs.
 - Detecting expired certificates and reporting a clock hint.
 - Version negotiation and refusal when versions don't match.
-- Session resumption on TLS 1.3 and 1.2, ticket renewal, `--no-resume`, and
-  servers that issue no tickets.
+- Session resumption on TLS 1.3 and 1.2, ticket renewal, `--no-resume`,
+  servers that issue no tickets or no fresh ticket after resuming, and (if
+  Go is installed) Go's TLS server.
 - HEAD requests, chunked responses, and a byte-exact 1 MiB download.
 
 ## Quick start (on a Mac or Linux)

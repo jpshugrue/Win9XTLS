@@ -21,6 +21,7 @@ PROXY = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "build/posix/w9xpr
 WORK = os.path.join(ROOT, "build", "posix", "proxy-test")
 BASE = int(os.environ.get("PROXY_TEST_PORT", "45400"))
 P_PROXY, P_TLS, P_TLS_BAD, P_PLAIN, P_CLOSED = BASE, BASE + 1, BASE + 2, BASE + 3, BASE + 4
+P_TLS_ONCE = BASE + 5
 
 PASS = FAIL = 0
 procs = []
@@ -315,6 +316,22 @@ def main():
     ok("user-agent=Mozilla/5.0 Test\n" in text and "MSIE" not in text,
        "--user-agent replaces the browser's User-Agent", text)
     stop(px)
+
+    # --- resumption with a server that sends no ticket on resumed connections -
+    once = start([sys.executable, os.path.join(HERE, "https_server.py"), "srv.pem",
+                  "srv.key", str(P_TLS_ONCE), "--tickets-once"], P_TLS_ONCE, "once.log")
+    px = start(proxy_args("--https-port", str(P_TLS_ONCE)), P_PROXY, "proxy_once.log")
+    for i in range(3):
+        get("http://localhost/hello")
+        get("http://localhost/closeafter")      # forces a new connection
+    st, h, body, sl = get("http://localhost/hello")
+    time.sleep(0.2)
+    lines = [l for l in open(os.path.join(WORK, "proxy_once.log")).read().splitlines()
+             if l.startswith("GET http://localhost/hello")]
+    ok(st == 200 and len(lines) == 4 and all("https-resumed" in l for l in lines[1:]),
+       "keeps resuming when the server sends no new ticket", "\n".join(lines))
+    stop(px)
+    stop(once)
 
     # --- --no-rewrite ----------------------------------------------------------
     px = start(proxy_args("--https-port", str(P_TLS), "--no-rewrite"), P_PROXY, "proxy_nr.log")

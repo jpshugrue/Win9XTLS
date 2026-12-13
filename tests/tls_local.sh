@@ -187,6 +187,36 @@ if [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]; then PASS=$((PASS + 1)); echo "ok   -
 else FAIL=$((FAIL + 1)); echo "FAIL - 1 MiB download corrupted ($GOT vs $WANT)"; fi
 stop_server
 
+# A server that issues TLS 1.3 tickets on the first connection only (as
+# Wikipedia does in effect): the client must keep resuming with that ticket.
+python3 "$HERE_TESTS/https_server.py" srv_ec.pem srv_ec.key "$PORT" --tickets-once >py.log 2>&1 &
+SERVER_PID=$!
+i=0
+while [ $i -lt 50 ]; do
+  python3 -c "import socket; socket.create_connection(('127.0.0.1',$PORT),0.2)" 2>/dev/null && break
+  sleep 0.1; i=$((i + 1))
+done
+expect "resumes when no new ticket is sent" 0 "handshake 5: .*resumed" $G --bench 5 --ca-only --ca ca_ec.pem "$B/"
+stop_server
+
+# Go's crypto/tls (if Go is installed): TLS 1.2 tickets with a lifetime hint
+# of 0 ("unspecified"), which wolfSSL alone treats as already expired.
+if command -v go >/dev/null 2>&1 &&
+   (cd "$HERE_TESTS/go_tls_server" && GOFLAGS=-mod=mod GOPROXY=off go build -o "$OLDPWD/go_tls_server" .) >go_build.log 2>&1; then
+  ./go_tls_server "127.0.0.1:$PORT" srv_ec.pem srv_ec.key >go.log 2>&1 &
+  SERVER_PID=$!
+  i=0
+  while [ $i -lt 50 ]; do
+    python3 -c "import socket; socket.create_connection(('127.0.0.1',$PORT),0.2)" 2>/dev/null && break
+    sleep 0.1; i=$((i + 1))
+  done
+  expect "Go server: TLS 1.3 resumption" 0 "handshake 3: .*resumed" $G --bench 3 --ca-only --ca ca_ec.pem "$B/"
+  expect "Go server: TLS 1.2 ticket with lifetime hint 0" 0 "handshake 3: .*TLSv1.2.*resumed" $G --bench 3 --tls12 --ca-only --ca ca_ec.pem "$B/"
+  stop_server
+else
+  echo "skip - Go server tests (Go not installed)"
+fi
+
 expect "connection refused"            2 "connect" $G --ca-only --ca ca_ec.pem "https://127.0.0.1:1/"
 
 echo

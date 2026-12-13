@@ -114,6 +114,13 @@ else
   Q := @
 endif
 
+# Header dependencies (kept simple: no compiler-generated .d files, since
+# Open Watcom's differ). Settings changes rebuild everything; our own
+# headers rebuild our own code.
+OWN_OBJ  := $(patsubst %.c,$(OBJ)/%.$(OBJEXT),$(LIB_SRC) $(PLAT_SRC)) $(TOOL_OBJ) $(PROXY_OBJ)
+$(LIB_OBJ) $(TOOL_OBJ) $(PROXY_OBJ): config/user_settings.h
+$(OWN_OBJ): $(wildcard include/*.h src/*.h)
+
 $(OBJ)/%.$(OBJEXT): %.c
 	@mkdir -p $(dir $@)
 	@$(if $(Q),echo "  CC      $<")
@@ -143,7 +150,7 @@ test unit: $(UNIT_BIN)
 	python3 tests/test_check_imports.py
 	python3 tests/test_ca_bundle.py
 
-$(UNIT_BIN): $(UNIT_SRC) tests/sntp_probe.c
+$(UNIT_BIN): $(UNIT_SRC) tests/sntp_probe.c $(wildcard include/*.h src/*.h)
 	@mkdir -p build/posix
 	cc -O1 -g -Wall -Wextra -Isrc -Iinclude -o $@ $(UNIT_SRC)
 	cc -O1 -g -Wall -Wextra -Isrc -Iinclude -o build/posix/sntp_probe \
