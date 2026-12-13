@@ -53,7 +53,7 @@ every on-target test passes on all three.
 | Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections) | **10/10 passing** (~0.5 s handshakes, 530–609 bits entropy) |
 | Windows ME in 86Box: `RUNTESTS.BAT` | **10/10 passing** (avg 490 ms handshakes) |
-| Windows 95 OSR2 + Winsock 2 update, Socket 7 machine: `RUNTESTS.BAT` | **10/10 passing**, cold and warm start (avg ~1.3 s handshakes) |
+| Windows 95 OSR2 + Winsock 2 update, Pentium (P54C) 166 MHz: `RUNTESTS.BAT` | **10/10 passing**, cold and warm start (avg ~1.3 s handshakes) |
 
 The local TLS tests cover:
 - TLS 1.3 and TLS 1.2, with ECDSA and RSA-PSS server keys.

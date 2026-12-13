@@ -14,7 +14,7 @@
 - [x] Open Watcom build runs on Windows 98 SE in 86Box (first run 2026-12-11:
       TLS 1.3 + ChaCha20, handshakes 355–880 ms, avg 506 ms over 5)
 - [x] Windows ME (4.90.3000): 10/10, TLS 1.3 handshakes avg 490 ms
-- [x] Windows 95 OSR2 (4.00.1111) + Winsock 2 update, Socket 7 machine:
+- [x] Windows 95 OSR2 (4.00.1111) + Winsock 2 update, Pentium (P54C) 166 MHz:
       10/10 on a cold start (no seed file; 592 bits entropy) and warm;
       TLS 1.3 handshakes avg ~1.28 s (Google ~0.7 s, Wikipedia ~1.35 s)
 - [x] Real-world hosts: Wikipedia (TLS 1.3 and 1.2), Google, Let's Encrypt
@@ -22,8 +22,8 @@
       Windows 98 SE in the second run: 10/10 tests passing)
 - [ ] Cloudflare-fronted sites
 - [x] badssl.com negative tests behave on Win9x (expired, wrong host, untrusted)
-- [ ] Profile the slower Wikipedia/Let's Encrypt handshakes on the Socket 7
-      machine (likely certificate-chain verification, e.g. P-384 or RSA
+- [ ] Profile the slower Wikipedia/Let's Encrypt handshakes on the
+      Pentium 166 (likely certificate-chain verification, e.g. P-384 or RSA
       signatures) and tune `WOLFSSL_SP_*` if worthwhile
 - [ ] TLS session resumption, so W9XPROXY and apps skip repeat handshakes
 - [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence)
