@@ -20,6 +20,13 @@ for f in "$SRC"/*.exe "$SRC"/*.EXE "$SRC"/*.lib "$SRC"/*.a; do
   base=$(basename "$f" | tr '[:lower:]' '[:upper:]')
   cp "$f" "$STAGE/$base"
 done
+if ! ls "$STAGE"/*.EXE >/dev/null 2>&1; then
+  rm -rf "$STAGE"
+  echo "No .EXE files in $SRC - nothing worth putting on a CD."
+  echo "Build them first (make TARGET=watcom), or copy W9XGET.EXE and"
+  echo "W9XPROXY.EXE into $SRC."
+  exit 1
+fi
 [ -d tests/win9x ] && cp tests/win9x/*.BAT "$STAGE/" 2>/dev/null || true
 cp README.md "$STAGE/README.TXT" 2>/dev/null || true
 
