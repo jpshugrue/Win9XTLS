@@ -244,7 +244,19 @@ static void send_page(client_out *co, int code, const char *reason,
         html_escape_to(co, detail);
         co_str(co, "</SMALL></P>\n");
     }
-    co_str(co, "<HR><SMALL>W9XPROXY " PROXY_VERSION "</SMALL></BODY></HTML>\n");
+    co_str(co, "<HR><SMALL>W9XPROXY " PROXY_VERSION "</SMALL>\n");
+    /* Internet Explorer replaces error pages shorter than 512 bytes with its
+     * own "friendly" page (e.g. "The page cannot be displayed"), hiding our
+     * explanation. Pad well past that limit. */
+    co_str(co, "<!-- W9XPROXY: this comment makes the page long enough that "
+               "Internet Explorer shows it instead of a built-in error page.");
+    {
+        static const char pad[] =
+            "                                                                ";
+        int k;
+        for (k = 0; k < 10; k++) co_str(co, pad);
+    }
+    co_str(co, " -->\n</BODY></HTML>\n");
     co_flush(co);
 }
 

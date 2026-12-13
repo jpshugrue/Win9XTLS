@@ -221,6 +221,8 @@ def main():
 
     st, h, body, sl = browser(b"CONNECT localhost:443 HTTP/1.0\r\n\r\n")
     ok(st == 501 and b"http://" in body, "CONNECT explained with an error page", sl)
+    ok(len(body) > 1024, "error pages are padded past IE's 512-byte friendly-error limit",
+       "%d bytes" % len(body))
 
     st, h, body, sl = get("http://w9xproxy/")
     ok(st == 200 and b"W9XPROXY" in body and b"TLS handshakes" in body, "status page", sl)

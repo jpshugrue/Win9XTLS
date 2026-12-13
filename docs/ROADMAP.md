@@ -43,7 +43,13 @@
 - [x] Akamai bot protection (text.npr.org, lite.cnn.com) refuses the TLS
       fingerprint even with IE's headers and a modern User-Agent: documented
       as a limitation
-- [ ] Run in Internet Explorer on Windows ME and 95
+- [x] Internet Explorer 5.5 on Windows ME: Wikipedia, example.com, msn.com
+      files all fetched (large files ~1.1-1.2 MB/s), connections reused;
+      certificate errors shown correctly. msn.com renders blank because its
+      JavaScript is too modern for IE 5.5 (not a proxy fault)
+- [x] Error pages padded past 1 KB: IE replaced the short 501 "use http://"
+      page with its own "friendly" error page
+- [ ] Run in Internet Explorer on Windows 95
 - [ ] System-tray mode (no console window) and an optional autostart entry
 - [ ] Concurrency for parallel browser connections (needs a thread-safe
       wolfSSL build or one TLS worker with a request queue)
