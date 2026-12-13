@@ -34,7 +34,14 @@
       and cookie rewriting; connection pool; error and status pages;
       plain-HTTP fallback only when a site has no HTTPS at all
 - [x] 33 native end-to-end tests; Win32 build passes the import check
-- [ ] Run in Internet Explorer on Windows 98 / ME / 95
+- [x] Run in Internet Explorer 5 on Windows 98 SE: Wikipedia articles with
+      styles and images, msn.com; connection reuse working
+- [x] Downloads were capped at ~30 KB/s by Windows 9x's ~8 KB default TCP
+      receive window; requesting a 64 KB buffer raised this to 200–1170 KB/s
+- [x] Akamai bot protection (text.npr.org, lite.cnn.com) refuses the TLS
+      fingerprint even with IE's headers and a modern User-Agent: documented
+      as a limitation
+- [ ] Run in Internet Explorer on Windows ME and 95
 - [ ] System-tray mode (no console window) and an optional autostart entry
 - [ ] Concurrency for parallel browser connections (needs a thread-safe
       wolfSSL build or one TLS worker with a request queue)
