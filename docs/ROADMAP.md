@@ -38,6 +38,8 @@
       styles and images, msn.com; connection reuse working
 - [x] Downloads were capped at ~30 KB/s by Windows 9x's ~8 KB default TCP
       receive window; requesting a 64 KB buffer raised this to 200–1170 KB/s
+- [x] example.com (previously "not trusted") loads after adding 17 roots;
+      a 1.7 MB file transfers at ~470 KB/s, reused connections ~1170 KB/s
 - [x] Akamai bot protection (text.npr.org, lite.cnn.com) refuses the TLS
       fingerprint even with IE's headers and a modern User-Agent: documented
       as a limitation
