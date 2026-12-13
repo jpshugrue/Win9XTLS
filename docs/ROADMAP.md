@@ -50,7 +50,9 @@
 - [x] Error pages padded past 1 KB: IE replaced the short 501 "use http://"
       page with its own "friendly" error page. Confirmed on ME; padding is
       now blank lines (an HTML comment showed as text when the page arrived
-      cut short), and the proxy closes browser connections gracefully
+      cut short), and the proxy closes browser connections gracefully.
+      Re-tested on ME: the 501 page now arrives complete (its title shows,
+      no stray text), and expired.badssl.com reports an expired certificate
 - [ ] Run in Internet Explorer on Windows 95
 - [ ] System-tray mode (no console window) and an optional autostart entry
 - [ ] Concurrency for parallel browser connections (needs a thread-safe
