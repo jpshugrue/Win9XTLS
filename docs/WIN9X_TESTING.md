@@ -99,6 +99,11 @@ Things to record for each emulator and for real hardware:
 - **Errors:** any "linked to missing export" loader errors.
   `check-imports` should have caught them, so report them as bugs.
 
+**Run the tests from the hard disk.** Copy everything off the CD first
+(`MD C:\W9XTLS`, then `COPY D:\*.* C:\W9XTLS`) and run `RUNTESTS` from
+`C:\W9XTLS`. Windows 98 SE in 86Box once froze completely when the tests ran
+straight from the CD image.
+
 ### W9XTLS.DLL
 
 `RUNTESTS.BAT` runs `W9XDLLT C:\W9XTLS` as test [11] when `W9XDLLT.EXE` is on

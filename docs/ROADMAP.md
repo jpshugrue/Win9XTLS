@@ -88,8 +88,13 @@
 - [x] `W9XDLLT.EXE` on Windows 95 OSR2 (P166): all 28 exports found by
       name, stdcall calls correct, fetches work (Wikipedia summary 1609 ms
       full, 231 ms resumed). Its one failure was the test's own 64 KB
-      buffer being too small for www.wikipedia.org (fixed)
-- [ ] `W9XDLLT.EXE` on Windows 98 SE and ME
+      buffer being too small for www.wikipedia.org (fixed); 16/16 since
+- [x] `W9XDLLT.EXE` on Windows 98 SE: 16/16 (summary 628 ms full, 173 ms
+      resumed); full `RUNTESTS.BAT` 11/11 on both 95 and 98 SE
+- [ ] `W9XDLLT.EXE` on Windows ME
+- [ ] Windows 98 SE in 86Box froze completely when `RUNTESTS.BAT` ran from
+      the CD image, but runs fine from `C:\W9XTLS`. Cause not found
+      (suspect the emulated CD drive); copy files to the hard disk first
 - [ ] Try the VB and Delphi declarations in real VB5/VB6/Delphi projects
 - [ ] Loading extra roots from a `ROOTS.PEM` next to the .exe
 
