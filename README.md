@@ -1,5 +1,8 @@
 # Win9XTLS
 
+<img src="docs/images/cryptui-4103-2x.png" align="right" width="240" height="452"
+     alt="A Windows 9x computer connected by a dotted line, through a padlock and keys, to a web page">
+
 Modern HTTPS (TLS 1.3 and 1.2) for Windows 95/98/ME, as a small C library
 any retro project can link against. It runs entirely on the vintage machine,
 with no proxy or gateway.
