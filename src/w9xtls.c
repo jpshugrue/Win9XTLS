@@ -151,9 +151,17 @@ int W9XTLS_CALL w9xtls_abi_version(void) { return W9XTLS_ABI_VERSION; }
 /* Library lifetime                                                       */
 /* ---------------------------------------------------------------------- */
 
+/* Reference counted: several components of one program (an add-in and its
+ * host, two libraries) may each call init/cleanup; only the last cleanup
+ * shuts the library down. The first caller's seed file is used. */
+static unsigned g_init_count;
+
 int W9XTLS_CALL w9xtls_global_init(const char *seed_file)
 {
-    if (g_initialised) return W9XTLS_OK;
+    if (g_initialised) {
+        g_init_count++;
+        return W9XTLS_OK;
+    }
     g_detail[0] = '\0';
 
     if (w9xp_net_init() != W9XP_OK) {
@@ -180,12 +188,14 @@ int W9XTLS_CALL w9xtls_global_init(const char *seed_file)
         return W9XTLS_ERR_INIT;
     }
     g_initialised = 1;
+    g_init_count = 1;
     return W9XTLS_OK;
 }
 
 void W9XTLS_CALL w9xtls_global_cleanup(void)
 {
     if (!g_initialised) return;
+    if (--g_init_count > 0) return;     /* someone else still uses it */
     if (g_seed_path[0]) w9x_entropy_save_seedfile(g_seed_path);
     wolfSSL_Cleanup();
     w9xp_net_cleanup();

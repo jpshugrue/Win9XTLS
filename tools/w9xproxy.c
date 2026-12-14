@@ -47,7 +47,7 @@
 #include "w9x_platform.h"
 #include "w9x_entropy.h"
 
-#define PROXY_VERSION     "0.2.0"
+#define PROXY_VERSION     W9XTLS_VERSION_STRING  /* released together */
 #define MAX_REQ_HEAD      16384
 #define MAX_REQ_BODY      (8L * 1024L * 1024L)
 #define POOL_SIZE         8

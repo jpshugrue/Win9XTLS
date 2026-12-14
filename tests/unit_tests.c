@@ -251,6 +251,41 @@ static void test_http(void)
     rc = run("GET", "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n", &r, &s, &f);
     CHECK(rc == W9XHTTP_OK && r.status == 204 && s.len == 0);
 
+    /* 103 Early Hints (with headers) before the real answer. */
+    rc = run("GET", "HTTP/1.1 103 Early Hints\r\nLink: </s.css>; rel=preload\r\n\r\n"
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok", &r, &s, &f);
+    CHECK(rc == W9XHTTP_OK && r.status == 200 && !strcmp(s.data, "ok"));
+    {
+        /* An endless stream of interim responses is refused. */
+        static char many[17 * 30 + 64];
+        int k;
+        many[0] = '\0';
+        for (k = 0; k < 17; k++) strcat(many, "HTTP/1.1 100 Continue\r\n\r\n");
+        strcat(many, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        rc = run("GET", many, &r, &s, &f);
+        CHECK(rc == W9XHTTP_ERR_PROTO);
+    }
+
+    /* Content-Length must be a clean number; repeats must agree. */
+    rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length: 5, 5\r\n\r\nhello", &r, &s, &f);
+    CHECK(rc == W9XHTTP_OK && r.content_length == 5 && !strcmp(s.data, "hello"));
+    rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello", &r, &s, &f);
+    CHECK(rc == W9XHTTP_OK && r.content_length == 5);
+    rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello!", &r, &s, &f);
+    CHECK(rc == W9XHTTP_ERR_PROTO);
+    rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length: 5, 6\r\n\r\nhello!", &r, &s, &f);
+    CHECK(rc == W9XHTTP_ERR_PROTO);
+    rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\nhello", &r, &s, &f);
+    CHECK(rc == W9XHTTP_ERR_PROTO);
+    rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length: 12abc\r\n\r\nhello", &r, &s, &f);
+    CHECK(rc == W9XHTTP_ERR_PROTO);
+    rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length:\r\n\r\nhello", &r, &s, &f);
+    CHECK(rc == W9XHTTP_ERR_PROTO);
+    rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\nhello", &r, &s, &f);
+    CHECK(rc == W9XHTTP_ERR_PROTO);
+    rc = run("GET", "HTTP/1.1 200 OK\r\nContent-Length:  7 \r\n\r\nabcdefg", &r, &s, &f);
+    CHECK(rc == W9XHTTP_OK && r.content_length == 7 && !strcmp(s.data, "abcdefg"));
+
     rc = run("GET", "HTTP/1.1 301 Moved\r\nLocation:  https://x.org/y \r\n"
                     "Content-Length: 0\r\nConnection: close\r\n\r\n", &r, &s, &f);
     CHECK(rc == W9XHTTP_OK && r.status == 301 && !strcmp(r.location, "https://x.org/y"));

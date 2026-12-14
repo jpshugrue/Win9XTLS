@@ -20,7 +20,11 @@
  * can be called from C, Visual Basic 5/6 (Declare) and Delphi alike. C/C++
  * programs link with the import library (w9xtls_dll.lib for Open Watcom;
  * W9XTLS.DEF builds one for other compilers) or the static w9xtls.lib.
- * Use the library from one thread at a time.
+ *
+ * Threads: wolfSSL is built single-threaded for Windows 9x, and the
+ * library keeps process-wide state (the entropy pool, the error detail).
+ * Call it from one thread at a time; a program that uses it from several
+ * threads must serialise every call itself (e.g. one critical section).
  */
 #ifndef W9XTLS_H
 #define W9XTLS_H
@@ -31,7 +35,7 @@
 extern "C" {
 #endif
 
-#define W9XTLS_VERSION_STRING "0.3.0"
+#define W9XTLS_VERSION_STRING "0.3.1"
 
 /* Calling convention and linkage of every function below. */
 #if defined(_WIN32) || defined(__NT__)
@@ -100,10 +104,18 @@ typedef struct w9xtls_conn w9xtls_conn;
 
 /* Initialise Winsock, the entropy pool and wolfSSL. seed_file may be NULL;
  * if given, it is loaded (and immediately rewritten) to carry randomness
- * across runs. Returns W9XTLS_OK or W9XTLS_ERR_INIT / W9XTLS_ERR_ENTROPY. */
+ * across runs, so it must be in a writable folder (not on a CD), and
+ * programs must not ship one: every copy would start from the same seed.
+ * Returns W9XTLS_OK or W9XTLS_ERR_INIT / W9XTLS_ERR_ENTROPY.
+ *
+ * Calls are counted: each successful w9xtls_global_init() needs one
+ * w9xtls_global_cleanup(), and the library shuts down at the last one, so
+ * independent components of one program can each init and clean up. Only
+ * the first caller's seed_file is used. */
 W9XTLS_API int W9XTLS_CALL w9xtls_global_init(const char *seed_file);
 
-/* Save a fresh seed file (if one was given) and shut everything down. */
+/* Undo one w9xtls_global_init(). The last call saves a fresh seed file (if
+ * one was given) and shuts everything down. */
 W9XTLS_API void W9XTLS_CALL w9xtls_global_cleanup(void);
 
 /* For GUI apps: forward window messages to improve the entropy pool. */
@@ -200,9 +212,10 @@ W9XTLS_API int W9XTLS_CALL w9xtls_fetch_file(w9xtls_ctx *ctx, const char *url,
 
 W9XTLS_API const char * W9XTLS_CALL w9xtls_strerror(int err);
 
-/* Human-readable detail for the most recent failure on this thread
+/* Human-readable detail for the most recent failure in this process
  * (wolfSSL error text, OS error, or a hint such as "check the system
- * clock"). Always returns a valid string. */
+ * clock"). One buffer for the whole process, overwritten by the next
+ * failure. Always returns a valid string. */
 W9XTLS_API const char * W9XTLS_CALL w9xtls_last_error_detail(void);
 
 /* Library and wolfSSL version strings. */

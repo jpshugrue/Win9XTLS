@@ -40,18 +40,18 @@ speed and for the RDTSC timer used in entropy gathering.
 
 ## Status
 
-Version 0.3. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
+Version 0.3.1. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
 every on-target test passes on all three.
 
 | What | State |
 |---|---|
 | Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
-| End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API) | 50/50 passing |
+| End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API) | 53/53 passing |
 | W9XPROXY end-to-end tests (native) | 42/42 passing |
 | `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95, 98 SE and ME |
-| Open Watcom v2 cross-build → `W9XGET.EXE` (~760 KB) | builds |
-| Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
+| Open Watcom v2 cross-build → `W9XGET.EXE`, `W9XPROXY.EXE`, `W9XTLS.DLL` (~800 KB each) | builds (also in CI) |
+| Import check: only KERNEL32/USER32/WS2_32 functions present on Windows 95 | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections, DLL) | **11/11 passing** (~0.5 s full handshakes, ~0.1 s resumed, 530–609 bits entropy) |
 | Windows ME in 86Box: `RUNTESTS.BAT` (incl. DLL) | **11/11 passing** (~0.55 s full handshakes, ~0.11 s resumed) |
 | Windows 95 OSR2 + Winsock 2 update, Pentium (P54C) 166 MHz: `RUNTESTS.BAT` | **11/11 passing**, cold and warm start (avg ~1.3 s full handshakes, ~0.18 s resumed) |
@@ -69,15 +69,25 @@ The local TLS tests cover:
 
 ## Quick start (on a Mac or Linux)
 
+wolfSSL is a git submodule, so clone with `--recursive`:
+
 ```sh
-git clone <this repo> Win9XTLS && cd Win9XTLS
-scripts/fetch_wolfssl.sh          # adds wolfSSL v5.9.4-stable as a submodule
+git clone --recursive https://github.com/jpshugrue/win9xtls.git Win9XTLS
+cd Win9XTLS
 make test                         # unit tests (no network needed)
 make                              # native build: build/posix/w9xget
 make tls-test                     # end-to-end TLS tests on localhost
 make proxy-test                   # end-to-end W9XPROXY tests on localhost
 build/posix/w9xget -v https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
 ```
+
+If you cloned without `--recursive`, or used GitHub's "Download ZIP" (which
+leaves submodules out), run `scripts/fetch_wolfssl.sh`: it fetches exactly
+the wolfSSL version this repository pins. Ready-built Windows 9x binaries
+are attached to each [release](https://github.com/jpshugrue/win9xtls/releases).
+
+Needs: a C compiler, GNU make, Python 3 and OpenSSL (for the local test
+servers); Go is optional (one extra TLS test server).
 
 ## Building for Windows 9x
 
@@ -201,9 +211,42 @@ It follows redirects (only to other `https://` addresses), returns the HTTP
 status separately from network errors, and tells you the full size if the
 buffer was too small. Repeat calls to the same site resume the TLS session.
 
-The library is single-threaded: call it from one thread at a time.
-`W9XTLS_ABI_VERSION` / `w9xtls_abi_version()` changes only if an existing
-function changes incompatibly.
+### Shipping a program that uses it
+
+- **Put `W9XTLS.DLL` in your program's own folder**, not in
+  `C:\WINDOWS\SYSTEM`, so programs built against different versions never
+  replace each other's copy. At startup, check that `w9xtls_abi_version()`
+  equals `W9XTLS_ABI_VERSION`; it changes only if an existing function
+  changes incompatibly.
+- **Seed file:** pass a path in a writable folder to
+  `w9xtls_global_init()`. Never ship a seed file with your program: every
+  copy would start from the same random state. (The library refuses to
+  start without enough entropy, so a missing file is fine.)
+- **One thread at a time.** wolfSSL is built single-threaded for Windows
+  9x. If your program uses several threads, serialise every call yourself.
+- **Init and cleanup are counted**, so an add-in and its host (or two
+  libraries) can each call `w9xtls_global_init()` / `w9xtls_global_cleanup()`.
+- **The clock matters.** Certificate checks fail if the PC's date is wrong,
+  common on old machines with flat CMOS batteries. `W9XTLS_ERR_CLOCK` tells
+  you when that's the likely cause; `W9XGET --time` checks the clock.
+- **Visual Basic and Delphi:** the declarations in `bindings/` are checked
+  against the header by the test suite, but have not yet been compiled in
+  real VB5/VB6 or Delphi projects. Reports welcome.
+- **MinGW** builds work natively but have not yet been run on Windows 9x;
+  Open Watcom is the tested toolchain.
+
+## Security notes
+
+- Certificates are verified against the built-in roots (or yours), with
+  host name checking; failures never fall back to an unverified connection.
+  `insecure_no_verify` exists for lab debugging only.
+- **No revocation checking** (no OCSP or CRL), like most embedded clients.
+- **The root store ages.** The built-in roots are a snapshot of Mozilla's
+  store (see `certs/MANIFEST.md`); update to new releases, or add roots with
+  `w9xtls_ctx_add_ca_file()`.
+- **Randomness** comes from a conservative entropy pool (see
+  `docs/DESIGN.md`); it is the part most worth reviewing.
+- To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 - **Ship a seed file path** (for example `W9XTLS.RND` next to your .exe).
 - **GUI applications**: forward window messages to `w9xtls_entropy_event()`.
@@ -214,5 +257,13 @@ function changes incompatibly.
 ## Licence
 
 GPL-3.0-or-later, the same as the open-source wolfSSL release it links with.
-See `LICENSE`. wolfSSL also offers commercial licences if you need different
-terms.
+See `LICENSE`.
+
+What that means for you: a program that uses Win9XTLS (linked statically
+or through `W9XTLS.DLL`) is a combined work with wolfSSL and must also be
+distributed under GPL-3.0-compatible terms, with its source available.
+Hobby and open-source projects are fine. For a closed-source program,
+wolfSSL offers commercial licences; contact wolfSSL Inc. This is a summary,
+not legal advice.
+
+Changes are listed in [CHANGELOG.md](CHANGELOG.md).

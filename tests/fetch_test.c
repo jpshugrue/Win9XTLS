@@ -129,8 +129,19 @@ int main(int argc, char **argv)
         if (f) fclose(f);
     }
 
+    /* Init/cleanup are counted: a second component's cleanup must not shut
+     * the library down under the first. */
+    rc = w9xtls_global_init(NULL);
+    ok(rc == W9XTLS_OK, "second w9xtls_global_init is accepted", rc);
+    w9xtls_global_cleanup();
+    rc = mem("/hello", buf, sizeof(buf), &len, &st);
+    ok(rc == W9XTLS_OK && st == 200, "library still works after the second cleanup", rc);
+
     w9xtls_ctx_free(ctx);
     w9xtls_global_cleanup();
+    ctx = w9xtls_ctx_new(NULL);
+    ok(ctx == NULL, "the last cleanup shuts the library down", 0);
+    if (ctx) w9xtls_ctx_free(ctx);
     printf("fetch tests: %d passed, %d failed\n", pass, fail);
     return fail ? 1 : 0;
 }

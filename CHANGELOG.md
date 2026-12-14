@@ -1,0 +1,76 @@
+# Changelog
+
+All notable changes to Win9XTLS. Versions follow [semantic versioning](https://semver.org/);
+`W9XTLS_ABI_VERSION` tracks the binary interface of `W9XTLS.DLL` separately.
+
+## 0.3.1 - 2026-12-14
+
+First public release.
+
+### Fixed
+- `w9xtls_global_init()` / `w9xtls_global_cleanup()` are now reference
+  counted. Before, when two components of one program used the library,
+  the first to clean up shut it down under the other.
+- HTTP: a `Content-Length` that is not a plain number, is negative,
+  overflows, or contradicts another `Content-Length` is now refused as a
+  protocol error instead of being read loosely. More than 16 interim (1xx)
+  responses in a row are refused.
+- `scripts/fetch_wolfssl.sh` no longer changes the repository it runs in:
+  in a normal clone it checks out exactly the pinned wolfSSL commit. Moving
+  the pin is now explicit (`WOLFSSL_TAG=... scripts/fetch_wolfssl.sh`).
+- Documentation: the error detail and all library state are per process,
+  not per thread; the header now says so.
+
+### Added
+- GitHub Actions CI: native unit, TLS, proxy and C89 checks; Open Watcom
+  build of the tools and `W9XTLS.DLL`; Windows 9x import and export checks.
+- `CHANGELOG.md`, `SECURITY.md`; README sections on shipping a program
+  that uses the library, security notes, and what the GPL means for users.
+
+### Changed
+- W9XPROXY now reports the library version (it said 0.2.0).
+
+## 0.3.0 - 2026-12-14
+
+### Added
+- `W9XTLS.DLL`: every function is `__stdcall` and exported under its plain
+  name, for C, Visual Basic 5/6 and Delphi. Open Watcom import library and
+  `W9XTLS.DEF` (for other compilers) are generated from `w9xtls.h`.
+- `w9xtls_fetch_mem()` / `w9xtls_fetch_file()`: GET an `https://` URL in
+  one call, following up to 5 redirects (to `https://` only), with the HTTP
+  status separate from errors and the full size reported when a buffer is
+  too small.
+- `W9XTLS_ABI_VERSION` / `w9xtls_abi_version()`; error codes -14 to -18.
+- `bindings/W9XTLS.BAS` (VB5/6) and `bindings/W9XTLS.PAS` (Delphi).
+- `W9XDLLT.EXE` on-target DLL test: 16/16 on Windows 95, 98 SE and ME.
+
+### Changed
+- On Windows, all public functions now use `__stdcall`. Programs linking
+  the static library must be rebuilt against the new header.
+
+## 0.2.0 - 2026-12-13
+
+### Added
+- TLS session resumption: TLS 1.3 tickets and TLS 1.2 tickets / session
+  IDs, kept per context for 8 hosts. On a Pentium 166, a resumed handshake
+  takes ~180 ms instead of ~1.3 s.
+- `w9xtls_conn_resumed()`, `w9xtls_ctx_forget_sessions()`,
+  `options.no_resumption`; `--no-resume` in W9XGET; `https-resumed` in the
+  W9XPROXY log.
+
+### Fixed
+- Keep resuming with servers that send no new ticket on a resumed
+  connection (Wikipedia), and accept TLS 1.2 tickets with a lifetime hint
+  of 0 (Go servers).
+
+## 0.1.0 - 2026-12-11 to 2026-12-13
+
+### Added
+- TLS 1.3 / 1.2 client library for Windows 95, 98 and ME on wolfSSL 5.9.4:
+  Win9x-safe platform layer, entropy pool with seed file, 40 built-in root
+  certificates, fail-closed host name and IP checks, SNTP clock check,
+  HTTP/1.1 client.
+- `W9XGET.EXE` test client and `W9XPROXY.EXE` HTTP-to-HTTPS upgrading
+  proxy for unmodified programs (Internet Explorer 3 to 5.5).
+- Windows 9x import checker; on-target test script; tested on Windows 95
+  OSR2 (Pentium 166), 98 SE and ME in 86Box.

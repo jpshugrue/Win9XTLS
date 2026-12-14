@@ -191,13 +191,38 @@ int w9xhttp_request(const w9xhttp_io *io, const char *method,
     return w9xhttp_request_ex(io, &q, resp, NULL, body, user);
 }
 
+/* Strict Content-Length (RFC 9110 8.6): digits only, optional surrounding
+ * whitespace; a comma-separated list is accepted only if every value is the
+ * same. Returns the length, or -1 if the value is invalid or overflows. */
+static long parse_content_length(const char *v)
+{
+    long result = -1;
+    for (;;) {
+        long n = 0;
+        int digits = 0;
+        while (*v == ' ' || *v == '\t') v++;
+        while (*v >= '0' && *v <= '9') {
+            if (n > (0x7FFFFFFFL - (*v - '0')) / 10) return -1;   /* > 2 GB */
+            n = n * 10 + (*v - '0');
+            v++; digits++;
+        }
+        if (!digits) return -1;
+        while (*v == ' ' || *v == '\t') v++;
+        if (result >= 0 && n != result) return -1;
+        result = n;
+        if (*v == '\0') return result;
+        if (*v != ',') return -1;
+        v++;
+    }
+}
+
 int w9xhttp_request_ex(const w9xhttp_io *io, const w9xhttp_req *q,
                        w9xhttp_response *resp, w9xhttp_header_fn hdr,
                        w9xhttp_body_fn body, void *user)
 {
     reader *r;
     char *line;
-    int n, rc, conn_close = 0, conn_keep = 0, no_body;
+    int n, rc, conn_close = 0, conn_keep = 0, no_body, interim = 0;
     const int cap = HDR_LINE_CAP;
 
     if (!io || !io->read || !io->write || !q || !q->method || !q->host ||
@@ -230,6 +255,7 @@ int w9xhttp_request_ex(const w9xhttp_io *io, const w9xhttp_req *q,
             copy_trim(resp->reason, sizeof(resp->reason), line + 12);
             break;
         }
+        if (++interim > 16) { free(r); return W9XHTTP_ERR_PROTO; }
         do {                          /* discard 1xx headers */
             n = rd_line(r, line, cap);
             if (n < 0) { free(r); return n; }
@@ -244,8 +270,16 @@ int w9xhttp_request_ex(const w9xhttp_io *io, const w9xhttp_req *q,
             return n == W9XHTTP_ERR_TOOBIG ? W9XHTTP_ERR_PROTO : n;
         }
         if (n == 0) break;
-        if (ci_prefix(line, "content-length:"))
-            resp->content_length = atol(skip_ws(line + 15));
+        if (ci_prefix(line, "content-length:")) {
+            /* An invalid or contradictory length makes the body boundary
+             * unknowable: refuse rather than guess. */
+            long cl = parse_content_length(line + 15);
+            if (cl < 0 || (resp->content_length >= 0 && cl != resp->content_length)) {
+                free(r);
+                return W9XHTTP_ERR_PROTO;
+            }
+            resp->content_length = cl;
+        }
         else if (ci_prefix(line, "transfer-encoding:"))
             resp->chunked = ci_contains(line + 18, "chunked");
         else if (ci_prefix(line, "connection:")) {

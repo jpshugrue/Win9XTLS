@@ -1,0 +1,125 @@
+# Win9XTLS continuous integration.
+#  native:  unit, end-to-end TLS, proxy and C89 tests on Linux; unit tests
+#           and a build on macOS.
+#  watcom:  Open Watcom cross-build of W9XGET, W9XPROXY and W9XTLS.DLL,
+#           with the Windows 9x import check and the DLL export check.
+#  release: on a v* tag, attach the binaries, checksums and a complete
+#           source archive (including the pinned wolfSSL) to a GitHub release.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Unit tests
+        run: make test
+      - name: Build
+        run: make -j4
+      - name: End-to-end TLS tests
+        if: runner.os == 'Linux'
+        run: make tls-test
+      - name: W9XPROXY tests
+        if: runner.os == 'Linux'
+        run: make proxy-test
+      - name: C89 check
+        if: runner.os == 'Linux'
+        run: make c89check
+
+  watcom:
+    name: Open Watcom build for Windows 9x
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Open Watcom v2
+        run: |
+          mkdir -p "$RUNNER_TEMP/watcom"
+          curl -fsSL -o "$RUNNER_TEMP/ow.tar.xz" \
+            https://github.com/open-watcom/open-watcom-v2/releases/download/Current-build/ow-snapshot.tar.xz
+          tar -xJf "$RUNNER_TEMP/ow.tar.xz" -C "$RUNNER_TEMP/watcom"
+          echo "WATCOM=$RUNNER_TEMP/watcom" >> "$GITHUB_ENV"
+          echo "INCLUDE=$RUNNER_TEMP/watcom/h:$RUNNER_TEMP/watcom/h/nt" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/watcom/binl64" >> "$GITHUB_PATH"
+      - name: Compiler version
+        run: owcc -v 2>&1 | head -2 || true
+      - name: Build tools and library
+        run: make TARGET=watcom -j4
+      - name: Build W9XTLS.DLL (checks exports and imports)
+        run: make TARGET=watcom dll
+      - name: Windows 9x import check
+        run: make TARGET=watcom check-imports
+      - name: Package
+        run: |
+          d=dist/win9xtls-bin
+          mkdir -p "$d/bindings"
+          cp build/watcom/w9xget.exe "$d/W9XGET.EXE"
+          cp build/watcom/w9xproxy.exe "$d/W9XPROXY.EXE"
+          cp build/watcom/w9xtls.lib "$d/w9xtls.lib"
+          cp build/watcom/dll/w9xtls.dll "$d/W9XTLS.DLL"
+          cp build/watcom/dll/w9xdllt.exe "$d/W9XDLLT.EXE"
+          cp build/watcom/dll/w9xtls_dll.lib build/watcom/dll/W9XTLS.DEF "$d/"
+          cp include/w9xtls.h "$d/"
+          cp bindings/W9XTLS.BAS bindings/W9XTLS.PAS "$d/bindings/"
+          cp tests/win9x/RUNTESTS.BAT README.md LICENSE CHANGELOG.md SECURITY.md "$d/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win9xtls-bin
+          path: dist/win9xtls-bin
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [native, watcom]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v4
+        with:
+          name: win9xtls-bin
+          path: win9xtls-bin
+      - name: Archives and checksums
+        run: |
+          v="${GITHUB_REF_NAME}"
+          bin="win9xtls-${v}-win9x.zip"
+          src="win9xtls-${v}-source-with-wolfssl.zip"
+          (cd win9xtls-bin && zip -qr "../$bin" .)
+          # GitHub's own source archives leave out submodules; this one has
+          # the exact wolfSSL sources the binaries were built from (GPL).
+          git ls-files --recurse-submodules | zip -q "$src" -@
+          sha256sum "$bin" "$src" > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME}"
+          notes=$(awk -v ver="${v#v}" '
+            $0 ~ "^## " ver " " {on=1; next}
+            on && /^## / {exit}
+            on {print}' CHANGELOG.md)
+          gh release create "$v" --title "Win9XTLS ${v#v}" \
+            --notes "${notes:-See CHANGELOG.md}" \
+            "win9xtls-${v}-win9x.zip" "win9xtls-${v}-source-with-wolfssl.zip" SHA256SUMS
