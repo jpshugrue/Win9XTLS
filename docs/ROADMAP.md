@@ -32,8 +32,9 @@
       resumed, because Wikipedia sends no new ticket on a resumed
       connection; fixed by keeping the used ticket in that case (and TLS 1.2
       tickets with a 0 lifetime hint, from Go servers, now work too)
-- [ ] Confirm every handshake after the first resumes on the P166, and
-      `https-resumed` in the W9XPROXY log
+- [x] Confirmed on the P166: `W9XGET --bench 5` resumed handshakes 2-5
+      (avg 180 ms vs 1552 ms full); W9XPROXY logs `https-resumed` after its
+      idle connections expire (en.wikipedia.org connect 216 ms vs 1541 ms)
 - [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence)
 - [ ] MinGW build checked with `check-imports` and run on Win9x
 
