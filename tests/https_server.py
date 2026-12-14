@@ -9,6 +9,11 @@
   /page        HTML full of https:// links, sent chunked in 7-byte pieces
                so links straddle chunk boundaries
   /redir       302 to https://localhost/hello
+  /redir-rel   302 to /hello           /redir-dot    302 to hello
+  /redir-abs   302 to https://localhost:PORT/hello
+  /redir-proto 302 to //localhost:PORT/hello
+  /redir-http  302 to http://localhost:PORT/hello (must be refused)
+  /redir-loop  302 to itself          /redir-chain  301 to /redir-rel
   /cookie      Set-Cookie with Secure, plus HSTS and Alt-Svc headers
   /echo        echoes method, selected request headers and body as text
   /closeafter  keep-alive response, then the server closes the socket
@@ -78,6 +83,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Location", "https://localhost/hello")
             self.send_header("Content-Length", "0")
             self.end_headers()
+        elif p.startswith("/redir-"):
+            port = self.server.server_address[1]
+            to = {"/redir-rel": "/hello", "/redir-dot": "hello",
+                  "/redir-abs": "https://localhost:%d/hello" % port,
+                  "/redir-proto": "//localhost:%d/hello" % port,
+                  "/redir-http": "http://localhost:%d/hello" % port,
+                  "/redir-loop": "/redir-loop",
+                  "/redir-chain": "/redir-rel"}.get(p)
+            if to is None:
+                self.send_error(404)
+                return
+            self.send_response(301 if p == "/redir-chain" else 302)
+            self.send_header("Location", to)
+            self.send_header("Content-Length", "9")
+            self.end_headers()
+            if not head:
+                self.wfile.write(b"redirect\n")
         elif p == "/cookie":
             self._send(b"cookie set\n", head=head, ctype="text/plain", extra=[
                 ("Set-Cookie", "sid=abc123; Path=/; Secure; HttpOnly"),

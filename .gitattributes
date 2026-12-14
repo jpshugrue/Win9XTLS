@@ -1,2 +1,4 @@
 *.BAT text eol=crlf
 *.bat text eol=crlf
+bindings/*.BAS text eol=crlf
+bindings/*.PAS text eol=crlf

@@ -185,6 +185,18 @@ WANT=$(grep 'big sha256' py.log | awk '{print $3}')
 GOT=$(python3 -c "import hashlib,sys; print(hashlib.sha256(open('big.bin','rb').read()).hexdigest())" 2>/dev/null)
 if [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]; then PASS=$((PASS + 1)); echo "ok   - 1 MiB download is byte-exact"
 else FAIL=$((FAIL + 1)); echo "FAIL - 1 MiB download corrupted ($GOT vs $WANT)"; fi
+
+# The one-call fetch API (w9xtls_fetch_mem / _file), if built.
+FT="$(dirname "$W9XGET")/fetch_test"
+if [ -x "$FT" ]; then
+  if "$FT" ca_ec.pem "$PORT" >fetch.log 2>&1; then
+    n=$(grep -c '^ok' fetch.log); PASS=$((PASS + n)); grep '^ok' fetch.log
+  else
+    n=$(grep -c '^ok' fetch.log); PASS=$((PASS + n))
+    m=$(grep -c '^FAIL' fetch.log); FAIL=$((FAIL + (m > 0 ? m : 1)))
+    sed 's/^/       /' fetch.log
+  fi
+fi
 stop_server
 
 # A server that issues TLS 1.3 tickets on the first connection only (as

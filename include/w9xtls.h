@@ -14,6 +14,13 @@
  *     w9xtls_global_cleanup();
  *
  * Everything in this header is plain C89 and safe to include from C++.
+ *
+ * W9XTLS.DLL: on Windows every function uses the __stdcall convention (like
+ * the Win32 API) and the DLL exports them under their plain names, so they
+ * can be called from C, Visual Basic 5/6 (Declare) and Delphi alike. C/C++
+ * programs link with the import library (w9xtls_dll.lib for Open Watcom;
+ * W9XTLS.DEF builds one for other compilers) or the static w9xtls.lib.
+ * Use the library from one thread at a time.
  */
 #ifndef W9XTLS_H
 #define W9XTLS_H
@@ -24,7 +31,22 @@
 extern "C" {
 #endif
 
-#define W9XTLS_VERSION_STRING "0.2.0"
+#define W9XTLS_VERSION_STRING "0.3.0"
+
+/* Calling convention and linkage of every function below. */
+#if defined(_WIN32) || defined(__NT__)
+#  define W9XTLS_CALL __stdcall
+#else
+#  define W9XTLS_CALL
+#endif
+#ifndef W9XTLS_API
+#  define W9XTLS_API
+#endif
+
+/* Binary interface version of W9XTLS.DLL. It changes only if an existing
+ * function or structure changes incompatibly; new functions don't change
+ * it. Programs can compare w9xtls_abi_version() with this at startup. */
+#define W9XTLS_ABI_VERSION 1
 
 /* ---- Error codes ------------------------------------------------------- */
 #define W9XTLS_OK              0
@@ -42,12 +64,22 @@ extern "C" {
 #define W9XTLS_ERR_IO         (-11)  /* read/write failed after handshake   */
 #define W9XTLS_ERR_CLOSED     (-12)  /* peer closed the connection          */
 #define W9XTLS_ERR_CA         (-13)  /* CA certificate could not be loaded  */
+#define W9XTLS_ERR_URL        (-14)  /* not a valid https:// URL            */
+#define W9XTLS_ERR_HTTP       (-15)  /* malformed or truncated HTTP response */
+#define W9XTLS_ERR_REDIRECT   (-16)  /* too many redirects, or a redirect
+                                        away from https:// (refused)       */
+#define W9XTLS_ERR_BUFFER     (-17)  /* body larger than the buffer given;
+                                        *body_len holds its full size      */
+#define W9XTLS_ERR_FILE       (-18)  /* output file could not be written    */
 
 /* ---- Protocol versions ------------------------------------------------- */
 #define W9XTLS_TLS_ANY   0           /* negotiate: TLS 1.3, else TLS 1.2    */
 #define W9XTLS_TLS12     12
 #define W9XTLS_TLS13     13
 
+/* All fields are 4 bytes wide on Win32 (no padding): Visual Basic can pass
+ * a Type of eight Longs, Delphi a packed record. The layout is frozen for
+ * ABI version 1; later options will come as functions. */
 typedef struct w9xtls_options {
     int           min_version;   /* W9XTLS_TLS12 (default) or W9XTLS_TLS13  */
     int           max_version;   /* W9XTLS_TLS_ANY (default), 12 or 13      */
@@ -69,29 +101,29 @@ typedef struct w9xtls_conn w9xtls_conn;
 /* Initialise Winsock, the entropy pool and wolfSSL. seed_file may be NULL;
  * if given, it is loaded (and immediately rewritten) to carry randomness
  * across runs. Returns W9XTLS_OK or W9XTLS_ERR_INIT / W9XTLS_ERR_ENTROPY. */
-int  w9xtls_global_init(const char *seed_file);
+W9XTLS_API int W9XTLS_CALL w9xtls_global_init(const char *seed_file);
 
 /* Save a fresh seed file (if one was given) and shut everything down. */
-void w9xtls_global_cleanup(void);
+W9XTLS_API void W9XTLS_CALL w9xtls_global_cleanup(void);
 
 /* For GUI apps: forward window messages to improve the entropy pool. */
-void w9xtls_entropy_event(unsigned long msg, unsigned long wparam,
+W9XTLS_API void W9XTLS_CALL w9xtls_entropy_event(unsigned long msg, unsigned long wparam,
                           unsigned long lparam);
 
 /* ---- Contexts (configuration + trust store, reusable) ------------------ */
 
-void        w9xtls_options_default(w9xtls_options *opt);
-w9xtls_ctx *w9xtls_ctx_new(const w9xtls_options *opt);  /* NULL = defaults */
-void        w9xtls_ctx_free(w9xtls_ctx *ctx);
+W9XTLS_API void W9XTLS_CALL w9xtls_options_default(w9xtls_options *opt);
+W9XTLS_API w9xtls_ctx * W9XTLS_CALL w9xtls_ctx_new(const w9xtls_options *opt);  /* NULL = defaults */
+W9XTLS_API void W9XTLS_CALL w9xtls_ctx_free(w9xtls_ctx *ctx);
 
 /* Add trust anchors. DER is one certificate; PEM may hold several.
  * Return the number of certificates added, or a negative error. */
-int w9xtls_ctx_add_ca_der(w9xtls_ctx *ctx, const unsigned char *der, size_t len);
-int w9xtls_ctx_add_ca_pem(w9xtls_ctx *ctx, const char *pem, size_t len);
-int w9xtls_ctx_add_ca_file(w9xtls_ctx *ctx, const char *path); /* DER or PEM */
+W9XTLS_API int W9XTLS_CALL w9xtls_ctx_add_ca_der(w9xtls_ctx *ctx, const unsigned char *der, size_t len);
+W9XTLS_API int W9XTLS_CALL w9xtls_ctx_add_ca_pem(w9xtls_ctx *ctx, const char *pem, size_t len);
+W9XTLS_API int W9XTLS_CALL w9xtls_ctx_add_ca_file(w9xtls_ctx *ctx, const char *path); /* DER or PEM */
 
 /* Number of built-in root certificates compiled in. */
-unsigned w9xtls_builtin_ca_count(void);
+W9XTLS_API unsigned W9XTLS_CALL w9xtls_builtin_ca_count(void);
 
 /* Session resumption. Each context remembers the TLS session of the last
  * few hosts it connected to (W9XTLS_SESSION_SLOTS, keyed by exact host and
@@ -102,51 +134,81 @@ unsigned w9xtls_builtin_ca_count(void);
  * memory only and are dropped by w9xtls_ctx_free(). This forgets them
  * now (e.g. after the trust store changes, or to time a cold handshake). */
 #define W9XTLS_SESSION_SLOTS 8
-void w9xtls_ctx_forget_sessions(w9xtls_ctx *ctx);
+W9XTLS_API void W9XTLS_CALL w9xtls_ctx_forget_sessions(w9xtls_ctx *ctx);
 
 /* ---- Connections ------------------------------------------------------- */
 
 /* Resolve, connect, handshake, verify chain and hostname (SNI is sent).
  * On failure returns NULL and stores an error code in *err (if non-NULL). */
-w9xtls_conn *w9xtls_connect(w9xtls_ctx *ctx, const char *host,
+W9XTLS_API w9xtls_conn * W9XTLS_CALL w9xtls_connect(w9xtls_ctx *ctx, const char *host,
                             unsigned short port, int *err);
 
 /* Read up to len bytes. Returns >0 bytes, 0 when the peer closed cleanly,
  * or a negative W9XTLS_ERR_* code. */
-int  w9xtls_read(w9xtls_conn *c, void *buf, int len);
+W9XTLS_API int W9XTLS_CALL w9xtls_read(w9xtls_conn *c, void *buf, int len);
 
 /* Write up to len bytes; returns bytes written or a negative error. */
-int  w9xtls_write(w9xtls_conn *c, const void *buf, int len);
+W9XTLS_API int W9XTLS_CALL w9xtls_write(w9xtls_conn *c, const void *buf, int len);
 /* Write everything or fail. */
-int  w9xtls_write_all(w9xtls_conn *c, const void *buf, int len);
+W9XTLS_API int W9XTLS_CALL w9xtls_write_all(w9xtls_conn *c, const void *buf, int len);
 
 /* For connection reuse: 1 if the connection looks idle and usable (no
  * unread data, peer has not closed), 0 if it should be discarded. */
-int  w9xtls_conn_alive(w9xtls_conn *c);
+W9XTLS_API int W9XTLS_CALL w9xtls_conn_alive(w9xtls_conn *c);
 
 /* Send close_notify (best effort) and free the connection. Close every
  * connection before freeing the context it came from. */
-void w9xtls_close(w9xtls_conn *c);
+W9XTLS_API void W9XTLS_CALL w9xtls_close(w9xtls_conn *c);
 
 /* Connection details. */
-const char   *w9xtls_conn_version(w9xtls_conn *c);   /* "TLSv1.3" ...      */
-const char   *w9xtls_conn_cipher(w9xtls_conn *c);
-unsigned long w9xtls_conn_handshake_ms(w9xtls_conn *c);
+W9XTLS_API const char * W9XTLS_CALL w9xtls_conn_version(w9xtls_conn *c);   /* "TLSv1.3" ...      */
+W9XTLS_API const char * W9XTLS_CALL w9xtls_conn_cipher(w9xtls_conn *c);
+W9XTLS_API unsigned long W9XTLS_CALL w9xtls_conn_handshake_ms(w9xtls_conn *c);
 /* 1 if this connection resumed an earlier session (abbreviated handshake). */
-int           w9xtls_conn_resumed(w9xtls_conn *c);
+W9XTLS_API int W9XTLS_CALL w9xtls_conn_resumed(w9xtls_conn *c);
+
+/* ---- One-call HTTPS fetch ---------------------------------------------- */
+
+/* GET an https:// URL. Each call makes one connection with
+ * "Connection: close"; session resumption keeps repeat calls to the same
+ * host fast. Redirects (301/302/303/307/308) are followed up to 5 times,
+ * but only to other https:// URLs. extra_headers may be NULL or lines like
+ * "User-Agent: MyApp/1.0 (me@example.com)\r\n" (sites such as Wikipedia
+ * ask for a descriptive User-Agent).
+ *
+ * Returns W9XTLS_OK once a complete response arrived, whatever its HTTP
+ * status: check *http_status (200, 404, ...). Otherwise a negative
+ * W9XTLS_ERR_* code (with w9xtls_last_error_detail() for the reason).
+ * http_status and body_len may be NULL. */
+
+/* Into memory. On success *body_len is the body size; if it is smaller
+ * than bufsize the body is also NUL-terminated. If the body does not fit,
+ * the first bufsize bytes are stored and W9XTLS_ERR_BUFFER is returned,
+ * with *body_len set to the full size (when known) so the caller can retry
+ * with a larger buffer. */
+W9XTLS_API int W9XTLS_CALL w9xtls_fetch_mem(w9xtls_ctx *ctx, const char *url,
+        const char *extra_headers, char *buf, long bufsize,
+        long *body_len, int *http_status);
+
+/* Into a file (created or overwritten). On a network or protocol error the
+ * partial file is deleted. */
+W9XTLS_API int W9XTLS_CALL w9xtls_fetch_file(w9xtls_ctx *ctx, const char *url,
+        const char *extra_headers, const char *path,
+        long *body_len, int *http_status);
 
 /* ---- Diagnostics ------------------------------------------------------- */
 
-const char *w9xtls_strerror(int err);
+W9XTLS_API const char * W9XTLS_CALL w9xtls_strerror(int err);
 
 /* Human-readable detail for the most recent failure on this thread
  * (wolfSSL error text, OS error, or a hint such as "check the system
  * clock"). Always returns a valid string. */
-const char *w9xtls_last_error_detail(void);
+W9XTLS_API const char * W9XTLS_CALL w9xtls_last_error_detail(void);
 
 /* Library and wolfSSL version strings. */
-const char *w9xtls_version(void);
-const char *w9xtls_wolfssl_version(void);
+W9XTLS_API const char * W9XTLS_CALL w9xtls_version(void);
+W9XTLS_API const char * W9XTLS_CALL w9xtls_wolfssl_version(void);
+W9XTLS_API int W9XTLS_CALL w9xtls_abi_version(void);       /* W9XTLS_ABI_VERSION      */
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,135 @@
+/*
+ * fetch_test.c -- native tests for w9xtls_fetch_mem / w9xtls_fetch_file
+ * against tests/https_server.py. Usage: fetch_test CA.pem PORT
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "w9xtls.h"
+
+static int pass, fail;
+static w9xtls_ctx *ctx;
+static unsigned port;
+
+static void ok(int cond, const char *what, int rc)
+{
+    if (cond) { pass++; printf("ok   - %s\n", what); }
+    else {
+        fail++;
+        printf("FAIL - %s (rc %d %s: %s)\n", what, rc, w9xtls_strerror(rc),
+               w9xtls_last_error_detail());
+    }
+}
+
+static int mem(const char *path, char *buf, long cap, long *len, int *st)
+{
+    char url[256];
+    sprintf(url, "https://localhost:%u%s", port, path);
+    return w9xtls_fetch_mem(ctx, url, NULL, buf, cap, len, st);
+}
+
+int main(int argc, char **argv)
+{
+    static char buf[4096];
+    static const char hello[] = "Win9XTLS says hello over TLS\n";
+    const char *redirs[] = { "/redir-rel", "/redir-dot", "/redir-abs",
+                             "/redir-proto", "/redir-chain" };
+    char url[256], what[128];
+    w9xtls_options opt;
+    long len;
+    int st, rc, i;
+
+    if (argc != 3) { fprintf(stderr, "usage: fetch_test CA PORT\n"); return 2; }
+    port = (unsigned)atoi(argv[2]);
+    if (w9xtls_global_init(NULL) != W9XTLS_OK) return 2;
+    w9xtls_options_default(&opt);
+    opt.no_builtin_cas = 1;
+    ctx = w9xtls_ctx_new(&opt);
+    if (ctx == NULL || w9xtls_ctx_add_ca_file(ctx, argv[1]) < 1) return 2;
+
+    ok(w9xtls_abi_version() == W9XTLS_ABI_VERSION, "ABI version", 0);
+
+    memset(buf, 'x', sizeof(buf));
+    rc = mem("/hello", buf, sizeof(buf), &len, &st);
+    ok(rc == W9XTLS_OK && st == 200 && len == (long)strlen(hello) &&
+       strcmp(buf, hello) == 0, "fetch_mem: body, status, NUL terminator", rc);
+
+    rc = mem("/chunked", buf, sizeof(buf), &len, &st);
+    ok(rc == W9XTLS_OK && st == 200 && strstr(buf, "chunked transfer") != NULL,
+       "fetch_mem: chunked body", rc);
+
+    rc = mem("/missing", buf, sizeof(buf), &len, &st);
+    ok(rc == W9XTLS_OK && st == 404, "fetch_mem: HTTP 404 is a status, not an error", rc);
+
+    rc = mem("/big", buf, 1000, &len, &st);
+    ok(rc == W9XTLS_ERR_BUFFER && len == 1048576L && st == 200,
+       "fetch_mem: too small for Content-Length body -> ERR_BUFFER + size", rc);
+
+    memset(buf, 0, sizeof(buf));
+    rc = mem("/chunked", buf, 10, &len, &st);
+    ok(rc == W9XTLS_ERR_BUFFER && len == 44 && memcmp(buf, "chunked tr", 10) == 0 &&
+       buf[10] == 0, "fetch_mem: too small for chunked body -> prefix + size", rc);
+
+    rc = mem("/hello", buf, (long)strlen(hello), &len, &st);
+    ok(rc == W9XTLS_OK && len == (long)strlen(hello),
+       "fetch_mem: exact-size buffer (no room for NUL) is fine", rc);
+
+    for (i = 0; i < 5; i++) {
+        rc = mem(redirs[i], buf, sizeof(buf), &len, &st);
+        sprintf(what, "follows %s", redirs[i]);
+        ok(rc == W9XTLS_OK && st == 200 && strcmp(buf, hello) == 0, what, rc);
+    }
+    rc = mem("/redir-http", buf, sizeof(buf), &len, &st);
+    ok(rc == W9XTLS_ERR_REDIRECT, "refuses a redirect to http://", rc);
+    rc = mem("/redir-loop", buf, sizeof(buf), &len, &st);
+    ok(rc == W9XTLS_ERR_REDIRECT, "stops a redirect loop", rc);
+
+    rc = w9xtls_fetch_mem(ctx, "http://localhost/hello", NULL, buf, sizeof(buf), &len, &st);
+    ok(rc == W9XTLS_ERR_URL, "http:// URL rejected", rc);
+    rc = w9xtls_fetch_mem(ctx, "not a url", NULL, buf, sizeof(buf), &len, &st);
+    ok(rc == W9XTLS_ERR_URL, "garbage URL rejected", rc);
+    sprintf(url, "https://127.0.0.1:%u/hello", port);
+    rc = w9xtls_fetch_mem(ctx, url, NULL, buf, sizeof(buf), &len, &st);
+    ok(rc == W9XTLS_ERR_VERIFY, "wrong host name -> ERR_VERIFY", rc);
+
+    /* extra headers reach the server (echo does POST only, so use UA via 404 path) */
+    sprintf(url, "https://localhost:%u/big", port);
+    remove("fetch_big.bin");
+    rc = w9xtls_fetch_file(ctx, url, "User-Agent: fetch_test\r\n", "fetch_big.bin", &len, &st);
+    {
+        FILE *f = fopen("fetch_big.bin", "rb");
+        long n = 0, bad = 0; int c;
+        while (f && (c = getc(f)) != EOF) {
+            if (c != (int)(((n * 7) + (n >> 8)) & 0xFF)) bad++;
+            n++;
+        }
+        if (f) fclose(f);
+        ok(rc == W9XTLS_OK && st == 200 && len == 1048576L && n == 1048576L && bad == 0,
+           "fetch_file: 1 MiB, byte-exact", rc);
+    }
+    sprintf(url, "https://localhost:%u/redir-rel", port);
+    rc = w9xtls_fetch_file(ctx, url, NULL, "fetch_hello.txt", &len, &st);
+    {
+        FILE *f = fopen("fetch_hello.txt", "rb");
+        size_t n = f ? fread(buf, 1, sizeof(buf), f) : 0;
+        if (f) fclose(f);
+        ok(rc == W9XTLS_OK && n == strlen(hello) && memcmp(buf, hello, n) == 0,
+           "fetch_file: redirect body not written, final body is", rc);
+    }
+    rc = w9xtls_fetch_file(ctx, url, NULL, "no/such/dir/x.bin", &len, &st);
+    ok(rc == W9XTLS_ERR_FILE, "fetch_file: unwritable path -> ERR_FILE", rc);
+    sprintf(url, "https://localhost:%u/redir-http", port);
+    remove("fetch_none.bin");
+    rc = w9xtls_fetch_file(ctx, url, NULL, "fetch_none.bin", &len, &st);
+    {
+        FILE *f = fopen("fetch_none.bin", "rb");
+        ok(rc == W9XTLS_ERR_REDIRECT && f == NULL, "fetch_file: no file left after an error", rc);
+        if (f) fclose(f);
+    }
+
+    w9xtls_ctx_free(ctx);
+    w9xtls_global_cleanup();
+    printf("fetch tests: %d passed, %d failed\n", pass, fail);
+    return fail ? 1 : 0;
+}

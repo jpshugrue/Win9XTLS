@@ -1,0 +1,265 @@
+/*
+ * w9x_fetch.c -- one-call HTTPS GET into memory or a file.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Built on w9xtls_connect() and the w9x_http client. Each call uses its
+ * own connection ("Connection: close"); the context's session cache makes
+ * repeat calls to a host resume instead of doing a full handshake.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "w9xtls.h"
+#include "w9xtls_int.h"
+#include "w9x_http.h"
+
+#define MAX_REDIRECTS 5
+#define URL_CAP       2048
+#define HOST_CAP      256
+#define PATH_CAP      2048
+
+/* Where the body goes. Only the final (non-redirect) response is kept. */
+typedef struct sink {
+    /* memory */
+    char *buf;
+    long  cap;
+    long  stored;
+    /* file */
+    const char *path;
+    FILE *fp;
+    /* both */
+    long  total;        /* body bytes seen, or the announced length         */
+    int   discard;      /* this response is a redirect: ignore its body     */
+    int   err;          /* W9XTLS_ERR_* that made us abort, 0 if none       */
+} sink;
+
+static int is_redirect(int status)
+{
+    return status == 301 || status == 302 || status == 303 ||
+           status == 307 || status == 308;
+}
+
+static int on_header(void *user, const w9xhttp_response *resp, const char *line)
+{
+    sink *k = (sink *)user;
+    if (line != NULL) return 0;
+    /* End of headers: decide what to do with the body. */
+    k->discard = is_redirect(resp->status) && resp->location[0] != '\0';
+    if (k->discard) return 0;
+    k->stored = 0;
+    k->total = 0;
+    if (k->buf != NULL && resp->content_length > k->cap) {
+        /* Known not to fit: report the size without downloading it all. */
+        k->total = resp->content_length;
+        k->err = W9XTLS_ERR_BUFFER;
+        return 1;
+    }
+    if (k->path != NULL) {
+        k->fp = fopen(k->path, "wb");
+        if (k->fp == NULL) {
+            w9xtls__set_detail("cannot create", k->path);
+            k->err = W9XTLS_ERR_FILE;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int on_body(void *user, const char *data, int len)
+{
+    sink *k = (sink *)user;
+    if (k->discard) return 0;
+    k->total += len;
+    if (k->buf != NULL) {
+        long room = k->cap - k->stored;
+        long n = len < room ? len : room;
+        if (n > 0) {
+            memcpy(k->buf + k->stored, data, (size_t)n);
+            k->stored += n;
+        }
+        /* Past the end: keep counting so the caller learns the size. */
+    }
+    if (k->fp != NULL && fwrite(data, 1, (size_t)len, k->fp) != (size_t)len) {
+        w9xtls__set_detail("write failed", k->path);
+        k->err = W9XTLS_ERR_FILE;
+        return 1;
+    }
+    return 0;
+}
+
+static int tls_read(void *io, void *buf, int len)
+{
+    return w9xtls_read((w9xtls_conn *)io, buf, len);
+}
+
+static int tls_write(void *io, const void *buf, int len)
+{
+    return w9xtls_write((w9xtls_conn *)io, buf, len);
+}
+
+/* Resolve a Location header against the current URL. Only https:// results
+ * are accepted: following a redirect to http:// would silently drop the
+ * encryption the caller asked for. */
+static int resolve_location(const char *cur_host, unsigned short cur_port,
+                            const char *cur_path, const char *loc,
+                            char *out, size_t cap)
+{
+    char hostport[HOST_CAP + 8];
+    if (cur_port == 443) strcpy(hostport, cur_host);
+    else sprintf(hostport, "%s:%u", cur_host, (unsigned)cur_port);
+
+    if (strncmp(loc, "https://", 8) == 0 || strncmp(loc, "HTTPS://", 8) == 0) {
+        if (strlen(loc) >= cap) return W9XTLS_ERR_URL;
+        strcpy(out, loc);
+    } else if (strstr(loc, "://") != NULL) {
+        w9xtls__set_detail("refusing redirect away from https", loc);
+        return W9XTLS_ERR_REDIRECT;
+    } else if (loc[0] == '/' && loc[1] == '/') {
+        if (strlen(loc) + 7 >= cap) return W9XTLS_ERR_URL;
+        sprintf(out, "https:%s", loc);
+    } else if (loc[0] == '/') {
+        if (strlen(hostport) + strlen(loc) + 9 >= cap) return W9XTLS_ERR_URL;
+        sprintf(out, "https://%s%s", hostport, loc);
+    } else {
+        /* relative to the current directory */
+        const char *slash = strrchr(cur_path, '/');
+        size_t dir = slash ? (size_t)(slash - cur_path) + 1 : 0;
+        if (strlen(hostport) + dir + strlen(loc) + 10 >= cap) return W9XTLS_ERR_URL;
+        sprintf(out, "https://%s", hostport);
+        if (dir == 0) strcat(out, "/");
+        else strncat(out, cur_path, dir);
+        strcat(out, loc);
+    }
+    return W9XTLS_OK;
+}
+
+static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
+                 sink *k, int *http_status)
+{
+    char *url = NULL, *extra = NULL;
+    char *host = NULL, *path = NULL;
+    char scheme[16], hostport[HOST_CAP + 8];
+    unsigned short port;
+    w9xhttp_response resp;
+    w9xhttp_io io;
+    w9xhttp_req q;
+    int hops, rc = W9XTLS_ERR_REDIRECT;
+
+    if (http_status) *http_status = 0;
+    if (ctx == NULL || url_in == NULL) return W9XTLS_ERR_ARG;
+    if (strlen(url_in) >= URL_CAP) {
+        w9xtls__set_detail("URL too long", NULL);
+        return W9XTLS_ERR_URL;
+    }
+    url = (char *)malloc(URL_CAP);
+    host = (char *)malloc(HOST_CAP);
+    path = (char *)malloc(PATH_CAP);
+    extra = (char *)malloc((extra_in ? strlen(extra_in) : 0) + 32);
+    if (!url || !host || !path || !extra) { rc = W9XTLS_ERR_NOMEM; goto out; }
+    strcpy(url, url_in);
+    strcpy(extra, extra_in ? extra_in : "");
+    strcat(extra, "Connection: close\r\n");
+
+    for (hops = 0; hops <= MAX_REDIRECTS; hops++) {
+        w9xtls_conn *conn;
+        int err = 0, r;
+
+        if (w9xhttp_parse_url(url, scheme, sizeof(scheme), host, HOST_CAP,
+                              &port, path, PATH_CAP) != 0 ||
+            strcmp(scheme, "https") != 0) {
+            w9xtls__set_detail(hops ? "bad redirect URL" : "not an https:// URL", url);
+            rc = hops ? W9XTLS_ERR_REDIRECT : W9XTLS_ERR_URL;
+            goto out;
+        }
+        conn = w9xtls_connect(ctx, host, port, &err);
+        if (conn == NULL) { rc = err; goto out; }
+
+        if (port == 443) strcpy(hostport, host);
+        else sprintf(hostport, "%s:%u", host, (unsigned)port);
+        memset(&q, 0, sizeof(q));
+        q.method = "GET";
+        q.host = hostport;
+        q.path = path;
+        q.extra_headers = extra;
+        q.body_len = -1;
+        io.read = tls_read; io.write = tls_write; io.ctx = conn;
+        memset(&resp, 0, sizeof(resp));
+        k->discard = 0;
+        k->err = 0;
+        r = w9xhttp_request_ex(&io, &q, &resp, on_header, on_body, k);
+        w9xtls_close(conn);
+        if (http_status) *http_status = resp.status;
+
+        if (r != W9XHTTP_OK) {
+            if (r == W9XHTTP_ERR_ABORT && k->err) { rc = k->err; goto out; }
+            w9xtls__set_detail("HTTP", w9xhttp_strerror(r));
+            rc = r == W9XHTTP_ERR_IO ? W9XTLS_ERR_IO : W9XTLS_ERR_HTTP;
+            goto out;
+        }
+        if (!k->discard) { rc = W9XTLS_OK; goto out; }
+
+        /* Redirect: work out the next URL from this one. */
+        {
+            char *next = (char *)malloc(URL_CAP);
+            if (next == NULL) { rc = W9XTLS_ERR_NOMEM; goto out; }
+            r = resolve_location(host, port, path, resp.location, next, URL_CAP);
+            if (r != W9XTLS_OK) { free(next); rc = r; goto out; }
+            strcpy(url, next);
+            free(next);
+        }
+    }
+    w9xtls__set_detail("more than 5 redirects", url);
+    rc = W9XTLS_ERR_REDIRECT;
+
+out:
+    free(url); free(host); free(path); free(extra);
+    return rc;
+}
+
+W9XTLS_API int W9XTLS_CALL w9xtls_fetch_mem(w9xtls_ctx *ctx, const char *url,
+        const char *extra_headers, char *buf, long bufsize,
+        long *body_len, int *http_status)
+{
+    sink k;
+    int rc;
+
+    if (body_len) *body_len = 0;
+    if (buf == NULL || bufsize < 0) return W9XTLS_ERR_ARG;
+    memset(&k, 0, sizeof(k));
+    k.buf = buf;
+    k.cap = bufsize;
+    rc = fetch(ctx, url, extra_headers, &k, http_status);
+    if (body_len) *body_len = k.total;
+    if (rc == W9XTLS_OK && k.total > k.cap) {
+        rc = W9XTLS_ERR_BUFFER;
+        w9xtls__set_detail("response larger than the buffer", NULL);
+    } else if (rc == W9XTLS_ERR_BUFFER) {
+        w9xtls__set_detail("response larger than the buffer", NULL);
+    }
+    if (rc == W9XTLS_OK && k.stored < k.cap) buf[k.stored] = '\0';
+    return rc;
+}
+
+W9XTLS_API int W9XTLS_CALL w9xtls_fetch_file(w9xtls_ctx *ctx, const char *url,
+        const char *extra_headers, const char *path,
+        long *body_len, int *http_status)
+{
+    sink k;
+    int rc;
+
+    if (body_len) *body_len = 0;
+    if (path == NULL || *path == '\0') return W9XTLS_ERR_ARG;
+    memset(&k, 0, sizeof(k));
+    k.path = path;
+    rc = fetch(ctx, url, extra_headers, &k, http_status);
+    if (k.fp != NULL) {
+        if (fclose(k.fp) != 0 && rc == W9XTLS_OK) {
+            w9xtls__set_detail("write failed", path);
+            rc = W9XTLS_ERR_FILE;
+        }
+        if (rc != W9XTLS_OK) remove(path);
+    }
+    if (body_len) *body_len = k.total;
+    return rc;
+}

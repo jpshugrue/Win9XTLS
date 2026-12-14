@@ -110,3 +110,26 @@ the roadmap.
   `long long` in Win9XTLS's own code, so it compiles with Open Watcom, MinGW
   and VC6-era compilers.
 - `make c89check` enforces this for the portable files.
+
+## W9XTLS.DLL
+
+- **Calling convention:** every public function is `__stdcall` on Windows
+  (static library and DLL alike), the convention Visual Basic's `Declare`
+  and the Win32 API use. Exports carry plain names (`w9xtls_connect`); the
+  Open Watcom import library maps the decorated C symbols
+  (`_w9xtls_connect@16`) to them. Both lists are generated from
+  `w9xtls.h` by `scripts/dll_exports.py`, and the build checks the DLL's
+  export table against the header.
+- **Binary interface:** every parameter is 4 bytes, and `w9xtls_options`
+  is eight 4-byte fields, so VB Types and Delphi packed records match it
+  without padding rules. `W9XTLS_ABI_VERSION` changes only if an existing
+  function or the options layout changes; new things arrive as new
+  functions.
+- **Memory:** the DLL never hands out memory for the caller to free (it has
+  its own C runtime heap). Strings it returns are static.
+- **Threads:** wolfSSL is built `SINGLE_THREADED`; callers must use the
+  library from one thread at a time.
+- **Fetch API:** one connection per call with `Connection: close`;
+  session resumption keeps repeat calls cheap. Redirects are followed only
+  to `https://` (a redirect to `http://` is an error, never a silent
+  downgrade), at most 5.

@@ -57,5 +57,9 @@ ECHO [10] untrusted root (must FAIL) >> %OUT%
 IF ERRORLEVEL 1 ECHO     OK - rejected >> %OUT%
 IF NOT ERRORLEVEL 1 ECHO     PROBLEM - accepted an untrusted root >> %OUT%
 
+ECHO [11] W9XTLS.DLL (W9XDLLT) >> %OUT%
+IF NOT EXIST W9XDLLT.EXE ECHO     skipped - W9XDLLT.EXE not here >> %OUT%
+IF EXIST W9XDLLT.EXE W9XDLLT C:\W9XTLS >> %OUT%
+
 ECHO Done. Results are in %OUT%
 TYPE %OUT% | MORE

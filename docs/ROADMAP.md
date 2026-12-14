@@ -78,9 +78,15 @@
 
 ## 0.4: nicer for applications
 - [ ] Connection reuse (HTTP keep-alive) helper
-- [ ] Redirect following and gzip decoding (zlib) in a `w9xfetch` layer
+- [x] One-call fetch (`w9xtls_fetch_mem` / `w9xtls_fetch_file`) with safe
+      redirect following (https only, at most 5)
+- [ ] gzip decoding (zlib) for the fetch API
 - [ ] Optional non-blocking API for GUI apps (message-loop friendly)
-- [ ] DLL build (`W9XTLS.DLL`) with a stable C ABI for VB5/VB6/Delphi users
+- [x] DLL build (`W9XTLS.DLL`): `__stdcall`, plain export names, import
+      library and `W9XTLS.DEF`, VB5/6 and Delphi declarations, export and
+      binding consistency tests
+- [ ] Run `W9XDLLT.EXE` on Windows 95, 98 SE and ME
+- [ ] Try the VB and Delphi declarations in real VB5/VB6/Delphi projects
 - [ ] Loading extra roots from a `ROOTS.PEM` next to the .exe
 
 ## Later

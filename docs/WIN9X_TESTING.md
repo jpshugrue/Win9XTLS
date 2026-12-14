@@ -99,6 +99,14 @@ Things to record for each emulator and for real hardware:
 - **Errors:** any "linked to missing export" loader errors.
   `check-imports` should have caught them, so report them as bugs.
 
+### W9XTLS.DLL
+
+`RUNTESTS.BAT` runs `W9XDLLT C:\W9XTLS` as test [11] when `W9XDLLT.EXE` is on
+the CD next to `W9XTLS.DLL`. To run it by hand: `W9XDLLT C:\W9XTLS` (the
+folder is where its seed file and test download go). It loads the DLL by
+name the way Visual Basic does, checks every export, then fetches a few
+Wikipedia pages through the import library. Every line should say `ok`.
+
 ## 5. Getting files and text back to the Mac
 
 86Box has no shared clipboard or shared folders. Two ways out:

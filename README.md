@@ -40,15 +40,16 @@ speed and for the RDTSC timer used in entropy gathering.
 
 ## Status
 
-Version 0.2. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
+Version 0.3. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
 every on-target test passes on all three.
 
 | What | State |
 |---|---|
 | Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
-| End-to-end TLS tests against local OpenSSL / Python servers | 29/29 passing |
+| End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API) | 50/50 passing |
 | W9XPROXY end-to-end tests (native) | 42/42 passing |
+| `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; not yet run on Win9x |
 | Open Watcom v2 cross-build → `W9XGET.EXE` (~760 KB) | builds |
 | Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections) | **10/10 passing** (~0.5 s handshakes, 530–609 bits entropy) |
@@ -157,11 +158,13 @@ src/platform_win32.c    Windows 9x platform layer (sockets, clocks, entropy)
 src/platform_posix.c    macOS/Linux platform layer (for testing)
 src/w9x_entropy.c       entropy pool that seeds wolfSSL's DRBG
 src/w9x_http.c          HTTP/1.1 client over any stream
+src/w9x_fetch.c         one-call HTTPS GET (w9xtls_fetch_mem / _file)
 src/w9x_sntp.c          SNTP clock check
 src/ca_bundle_data.c    built-in roots (generated from certs/roots/)
 config/user_settings.h  wolfSSL build profile (TLS 1.3/1.2 client only)
 tools/w9xget.c          command-line client and test harness
 tools/w9xproxy.c        HTTP-to-HTTPS upgrading proxy (W9XPROXY.EXE)
+bindings/               Visual Basic 5/6 (W9XTLS.BAS) and Delphi (W9XTLS.PAS)
 scripts/                CA bundle, Win9x import checker, ISO, wolfSSL fetch
 tests/                  unit, SNTP, import checker, CA and TLS tests
 docs/                   design, Windows 9x testing workflow, roadmap
@@ -169,8 +172,38 @@ docs/                   design, Windows 9x testing workflow, roadmap
 
 ## Using it from your own project
 
-Link `build/<target>/w9xtls.lib` (Watcom) or `libw9xtls.a`, add `include/`
-to your include path, and link `ws2_32`, `advapi32`, `user32` and `kernel32`.
+Two ways in:
+
+- **W9XTLS.DLL** (`make TARGET=watcom dll`, output in `build/watcom/dll/`):
+  one file to ship next to your .exe. Its functions use `__stdcall` and
+  are exported under their plain names, so any Win32 language can call it:
+  - **C/C++**: include `w9xtls.h` and link `w9xtls_dll.lib` (Open Watcom).
+    For other compilers, make an import library from `W9XTLS.DEF`
+    (`lib /def:W9XTLS.DEF /machine:x86` for MSVC, `dlltool -k -d W9XTLS.DEF`
+    for MinGW).
+  - **Visual Basic 5/6**: add `bindings/W9XTLS.BAS` to the project.
+  - **Delphi**: add `bindings/W9XTLS.PAS` to the uses clause.
+- **Static library**: link `build/<target>/w9xtls.lib` (Watcom) or
+  `libw9xtls.a`, add `include/` to your include path, and link `ws2_32`,
+  `advapi32`, `user32` and `kernel32`.
+
+For simple downloads you don't need the connection functions at all:
+
+```c
+w9xtls_global_init("W9XTLS.RND");
+ctx = w9xtls_ctx_new(NULL);
+rc = w9xtls_fetch_mem(ctx, "https://en.wikipedia.org/api/rest_v1/page/summary/Encarta",
+                      "User-Agent: MyApp/1.0 (me@example.com)\r\n",
+                      buf, sizeof buf, &len, &status);   /* or w9xtls_fetch_file */
+```
+
+It follows redirects (only to other `https://` addresses), returns the HTTP
+status separately from network errors, and tells you the full size if the
+buffer was too small. Repeat calls to the same site resume the TLS session.
+
+The library is single-threaded: call it from one thread at a time.
+`W9XTLS_ABI_VERSION` / `w9xtls_abi_version()` changes only if an existing
+function changes incompatibly.
 
 - **Ship a seed file path** (for example `W9XTLS.RND` next to your .exe).
 - **GUI applications**: forward window messages to `w9xtls_entropy_event()`.

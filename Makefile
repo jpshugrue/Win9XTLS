@@ -21,7 +21,7 @@ OUT         := build/$(TARGET)
 OBJ         := $(OUT)/obj
 
 LIB_SRC := src/w9xtls.c src/w9x_sha256.c src/w9x_entropy.c src/w9x_pem.c \
-           src/w9x_http.c src/w9x_sntp.c src/ca_bundle_data.c
+           src/w9x_http.c src/w9x_sntp.c src/w9x_fetch.c src/ca_bundle_data.c
 PORTABLE_SRC := src/w9x_sha256.c src/w9x_entropy.c src/w9x_pem.c \
                 src/w9x_http.c src/w9x_sntp.c src/ca_bundle_data.c
 
@@ -82,6 +82,8 @@ else ifeq ($(TARGET),watcom)
   OBJEXT   := obj
   ARCHIVE   = rm -f $@ && wlib -q -n -b $@ $(addprefix +,$^)
   LINK      = $(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
+  # W9XTLS.DLL: the same sources compiled for a DLL target (-bnt_dll).
+  DLL_CFLAGS = $(subst -bnt ,-bnt_dll ,$(CFLAGS))
 
 else
   $(error unknown TARGET '$(TARGET)'; use posix, mingw or watcom)
@@ -94,7 +96,7 @@ W9XGET      := $(OUT)/w9xget$(EXE)
 PROXY_OBJ   := $(OBJ)/tools/w9xproxy.$(OBJEXT)
 W9XPROXY    := $(OUT)/w9xproxy$(EXE)
 
-.PHONY: all lib tool test unit tls-test proxy-test c89check check-imports cas clean \
+.PHONY: all lib tool dll test unit tls-test proxy-test c89check check-imports cas clean \
         wolfssl-check iso
 
 all: wolfssl-check $(W9XGET) $(W9XPROXY) $(LIBFILE)
@@ -126,6 +128,51 @@ $(OBJ)/%.$(OBJEXT): %.c
 	@$(if $(Q),echo "  CC      $<")
 	$(Q)$(CC) $(CFLAGS) $(INCLUDES) $(DEFINES) -c -o $@ $<
 
+# ---- W9XTLS.DLL (Open Watcom only) ------------------------------------------
+# Exports plain names (w9xtls_connect, ...) for the __stdcall functions; the
+# import library maps the decorated C symbols (_w9xtls_connect@16) to them.
+DLL_OUT    := $(OUT)/dll
+DLL_OBJ    := $(patsubst %.c,$(OUT)/objdll/%.$(OBJEXT),$(ALL_LIB_SRC))
+DLL_FILE   := $(DLL_OUT)/w9xtls.dll
+DLL_IMPLIB := $(DLL_OUT)/w9xtls_dll.lib
+DLL_TEST   := $(DLL_OUT)/w9xdllt$(EXE)
+
+$(DLL_OBJ): config/user_settings.h
+$(patsubst %.c,$(OUT)/objdll/%.$(OBJEXT),$(LIB_SRC) $(PLAT_SRC)): $(wildcard include/*.h src/*.h)
+
+$(OUT)/objdll/%.$(OBJEXT): %.c
+	@mkdir -p $(dir $@)
+	@$(if $(Q),echo "  CC(dll) $<")
+	$(Q)$(CC) $(DLL_CFLAGS) $(INCLUDES) $(DEFINES) -c -o $@ $<
+
+# One generator run writes all three files (no grouped targets: macOS ships
+# GNU make 3.81).
+$(DLL_OUT)/w9xtls_exports.lnk: include/w9xtls.h scripts/dll_exports.py
+	$(Q)python3 scripts/dll_exports.py gen $(DLL_OUT)
+$(DLL_OUT)/w9xtls_implib.lbc $(DLL_OUT)/W9XTLS.DEF: $(DLL_OUT)/w9xtls_exports.lnk
+	@:
+
+$(DLL_FILE): $(DLL_OBJ) $(DLL_OUT)/w9xtls_exports.lnk
+	@$(if $(Q),echo "  LINK    $@")
+	$(Q)$(CC) -bnt_dll -o $@ $(DLL_OBJ) $(LDLIBS) -Wl,@$(DLL_OUT)/w9xtls_exports.lnk
+
+$(DLL_IMPLIB): $(DLL_OUT)/w9xtls_implib.lbc
+	@$(if $(Q),echo "  IMPLIB  $@")
+	$(Q)rm -f $@ && wlib -q -n $@ @$(DLL_OUT)/w9xtls_implib.lbc
+
+$(DLL_TEST): tests/win9x/dlltest.c $(DLL_IMPLIB) include/w9xtls.h
+	@$(if $(Q),echo "  LINK    $@")
+	$(Q)$(CC) $(CFLAGS) -Iinclude -o $@ tests/win9x/dlltest.c $(DLL_IMPLIB) kernel32.lib
+
+dll: wolfssl-check
+ifeq ($(TARGET),watcom)
+	$(MAKE) TARGET=watcom $(DLL_FILE) $(DLL_IMPLIB) $(DLL_TEST)
+	python3 scripts/dll_exports.py check $(DLL_FILE)
+	python3 scripts/check_win9x_imports.py $(DLL_FILE) $(DLL_TEST)
+else
+	@echo "the DLL is built with Open Watcom: make TARGET=watcom dll"; exit 1
+endif
+
 $(LIBFILE): $(LIB_OBJ)
 	@$(if $(Q),echo "  AR      $@")
 	$(Q)$(ARCHIVE)
@@ -149,6 +196,7 @@ test unit: $(UNIT_BIN)
 	python3 tests/test_sntp.py build/posix/sntp_probe
 	python3 tests/test_check_imports.py
 	python3 tests/test_ca_bundle.py
+	python3 tests/test_dll_exports.py
 
 $(UNIT_BIN): $(UNIT_SRC) tests/sntp_probe.c $(wildcard include/*.h src/*.h)
 	@mkdir -p build/posix
@@ -158,7 +206,9 @@ $(UNIT_BIN): $(UNIT_SRC) tests/sntp_probe.c $(wildcard include/*.h src/*.h)
 	   src/w9x_entropy.c src/w9x_sha256.c
 
 tls-test:
-	$(MAKE) TARGET=posix tool
+	$(MAKE) TARGET=posix all
+	cc -O1 -g -Wall -Wextra -Iinclude -o build/posix/fetch_test tests/fetch_test.c \
+	   build/posix/libw9xtls.a
 	sh tests/tls_local.sh build/posix/w9xget
 
 proxy-test:
@@ -166,7 +216,7 @@ proxy-test:
 	python3 tests/test_proxy.py build/posix/w9xproxy
 
 c89check:
-	@for f in $(PORTABLE_SRC) src/platform_posix.c; do \
+	@for f in $(PORTABLE_SRC) src/platform_posix.c src/w9x_fetch.c; do \
 	  echo "c89: $$f"; \
 	  cc -std=c89 -pedantic -Werror -Wall -Wextra -Wdeclaration-after-statement \
 	     -Isrc -Iinclude -c -o /dev/null $$f || exit 1; \

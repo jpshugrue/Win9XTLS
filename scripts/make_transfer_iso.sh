@@ -15,7 +15,9 @@ STAGE=$SRC/iso-stage
 rm -rf "$STAGE" "$ISO"
 mkdir -p "$STAGE"
 # 8.3 upper-case names keep Windows 9x and plain ISO9660 happy.
-for f in "$SRC"/*.exe "$SRC"/*.EXE "$SRC"/*.lib "$SRC"/*.a; do
+for f in "$SRC"/*.exe "$SRC"/*.EXE "$SRC"/*.lib "$SRC"/*.a \
+         "$SRC"/dll/*.dll "$SRC"/dll/*.DLL "$SRC"/dll/*.exe "$SRC"/dll/*.EXE \
+         "$SRC"/dll/*.DEF bindings/*.BAS bindings/*.PAS include/w9xtls.h; do
   [ -f "$f" ] || continue
   base=$(basename "$f" | tr '[:lower:]' '[:upper:]')
   cp "$f" "$STAGE/$base"

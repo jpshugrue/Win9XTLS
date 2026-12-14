@@ -18,6 +18,7 @@
 
 #include "w9xtls.h"
 #include "w9x_platform.h"
+#include "w9xtls_int.h"
 #include "w9x_entropy.h"
 #include "w9x_pem.h"
 #include "w9x_ca_bundle.h"
@@ -96,6 +97,11 @@ static void set_detail(const char *a, const char *b)
     }
 }
 
+void w9xtls__set_detail(const char *a, const char *b)
+{
+    set_detail(a, b);
+}
+
 static void set_detail_wolf(const char *what, int werr)
 {
     char buf[WOLFSSL_MAX_ERROR_SZ];
@@ -106,12 +112,12 @@ static void set_detail_wolf(const char *what, int werr)
     strncat(g_detail, num, sizeof(g_detail) - strlen(g_detail) - 1);
 }
 
-const char *w9xtls_last_error_detail(void)
+const char *W9XTLS_CALL w9xtls_last_error_detail(void)
 {
     return g_detail;
 }
 
-const char *w9xtls_strerror(int err)
+const char *W9XTLS_CALL w9xtls_strerror(int err)
 {
     switch (err) {
     case W9XTLS_OK:             return "success";
@@ -128,18 +134,24 @@ const char *w9xtls_strerror(int err)
     case W9XTLS_ERR_IO:         return "TLS I/O error";
     case W9XTLS_ERR_CLOSED:     return "connection closed";
     case W9XTLS_ERR_CA:         return "could not load CA certificate";
+    case W9XTLS_ERR_URL:        return "not a valid https:// URL";
+    case W9XTLS_ERR_HTTP:       return "malformed or truncated HTTP response";
+    case W9XTLS_ERR_REDIRECT:   return "too many redirects, or redirect away from https";
+    case W9XTLS_ERR_BUFFER:     return "response larger than the buffer";
+    case W9XTLS_ERR_FILE:       return "could not write the output file";
     default:                    return "unknown error";
     }
 }
 
-const char *w9xtls_version(void) { return W9XTLS_VERSION_STRING; }
-const char *w9xtls_wolfssl_version(void) { return wolfSSL_lib_version(); }
+const char *W9XTLS_CALL w9xtls_version(void) { return W9XTLS_VERSION_STRING; }
+const char *W9XTLS_CALL w9xtls_wolfssl_version(void) { return wolfSSL_lib_version(); }
+int W9XTLS_CALL w9xtls_abi_version(void) { return W9XTLS_ABI_VERSION; }
 
 /* ---------------------------------------------------------------------- */
 /* Library lifetime                                                       */
 /* ---------------------------------------------------------------------- */
 
-int w9xtls_global_init(const char *seed_file)
+int W9XTLS_CALL w9xtls_global_init(const char *seed_file)
 {
     if (g_initialised) return W9XTLS_OK;
     g_detail[0] = '\0';
@@ -171,7 +183,7 @@ int w9xtls_global_init(const char *seed_file)
     return W9XTLS_OK;
 }
 
-void w9xtls_global_cleanup(void)
+void W9XTLS_CALL w9xtls_global_cleanup(void)
 {
     if (!g_initialised) return;
     if (g_seed_path[0]) w9x_entropy_save_seedfile(g_seed_path);
@@ -180,7 +192,7 @@ void w9xtls_global_cleanup(void)
     g_initialised = 0;
 }
 
-void w9xtls_entropy_event(unsigned long msg, unsigned long wparam,
+void W9XTLS_CALL w9xtls_entropy_event(unsigned long msg, unsigned long wparam,
                           unsigned long lparam)
 {
     w9x_entropy_add_event(msg, wparam, lparam);
@@ -190,7 +202,7 @@ void w9xtls_entropy_event(unsigned long msg, unsigned long wparam,
 /* Contexts                                                               */
 /* ---------------------------------------------------------------------- */
 
-void w9xtls_options_default(w9xtls_options *opt)
+void W9XTLS_CALL w9xtls_options_default(w9xtls_options *opt)
 {
     memset(opt, 0, sizeof(*opt));
     opt->min_version = W9XTLS_TLS12;
@@ -198,12 +210,12 @@ void w9xtls_options_default(w9xtls_options *opt)
     opt->timeout_ms = DEFAULT_TIMEOUT_MS;
 }
 
-unsigned w9xtls_builtin_ca_count(void)
+unsigned W9XTLS_CALL w9xtls_builtin_ca_count(void)
 {
     return w9x_ca_bundle_count;
 }
 
-int w9xtls_ctx_add_ca_der(w9xtls_ctx *ctx, const unsigned char *der, size_t len)
+int W9XTLS_CALL w9xtls_ctx_add_ca_der(w9xtls_ctx *ctx, const unsigned char *der, size_t len)
 {
     int r;
     if (ctx == NULL || der == NULL || len == 0) return W9XTLS_ERR_ARG;
@@ -216,7 +228,7 @@ int w9xtls_ctx_add_ca_der(w9xtls_ctx *ctx, const unsigned char *der, size_t len)
     return 1;
 }
 
-int w9xtls_ctx_add_ca_pem(w9xtls_ctx *ctx, const char *pem, size_t len)
+int W9XTLS_CALL w9xtls_ctx_add_ca_pem(w9xtls_ctx *ctx, const char *pem, size_t len)
 {
     unsigned char *der;
     size_t pos = 0;
@@ -238,7 +250,7 @@ int w9xtls_ctx_add_ca_pem(w9xtls_ctx *ctx, const char *pem, size_t len)
     return added;
 }
 
-int w9xtls_ctx_add_ca_file(w9xtls_ctx *ctx, const char *path)
+int W9XTLS_CALL w9xtls_ctx_add_ca_file(w9xtls_ctx *ctx, const char *path)
 {
     FILE *f;
     char *buf;
@@ -364,7 +376,7 @@ static void slot_clear(struct sess_slot *sl)
     memset(sl, 0, sizeof(*sl));
 }
 
-void w9xtls_ctx_forget_sessions(w9xtls_ctx *ctx)
+void W9XTLS_CALL w9xtls_ctx_forget_sessions(w9xtls_ctx *ctx)
 {
     int i;
     if (ctx == NULL) return;
@@ -505,7 +517,7 @@ static void sess_maybe_store(w9xtls_conn *c)
     sess_store(c);
 }
 
-void w9xtls_ctx_free(w9xtls_ctx *ctx)
+void W9XTLS_CALL w9xtls_ctx_free(w9xtls_ctx *ctx)
 {
     if (ctx == NULL) return;
     w9xtls_ctx_forget_sessions(ctx);
@@ -727,7 +739,7 @@ w9xtls_conn *w9xtls_connect(w9xtls_ctx *ctx, const char *host,
     return c;
 }
 
-int w9xtls_read(w9xtls_conn *c, void *buf, int len)
+int W9XTLS_CALL w9xtls_read(w9xtls_conn *c, void *buf, int len)
 {
     int r, e;
     if (c == NULL || buf == NULL || len <= 0) return W9XTLS_ERR_ARG;
@@ -754,7 +766,7 @@ int w9xtls_read(w9xtls_conn *c, void *buf, int len)
     return W9XTLS_ERR_IO;
 }
 
-int w9xtls_write(w9xtls_conn *c, const void *buf, int len)
+int W9XTLS_CALL w9xtls_write(w9xtls_conn *c, const void *buf, int len)
 {
     int r, e;
     if (c == NULL || buf == NULL || len < 0) return W9XTLS_ERR_ARG;
@@ -768,7 +780,7 @@ int w9xtls_write(w9xtls_conn *c, const void *buf, int len)
     return W9XTLS_ERR_IO;
 }
 
-int w9xtls_write_all(w9xtls_conn *c, const void *buf, int len)
+int W9XTLS_CALL w9xtls_write_all(w9xtls_conn *c, const void *buf, int len)
 {
     const char *p = (const char *)buf;
     int done = 0;
@@ -780,7 +792,7 @@ int w9xtls_write_all(w9xtls_conn *c, const void *buf, int len)
     return done;
 }
 
-int w9xtls_conn_alive(w9xtls_conn *c)
+int W9XTLS_CALL w9xtls_conn_alive(w9xtls_conn *c)
 {
     if (c == NULL || c->ssl == NULL) return 0;
     /* Unread decrypted data, or anything arriving on an idle connection
@@ -792,7 +804,7 @@ int w9xtls_conn_alive(w9xtls_conn *c)
     return w9xp_sock_readable(c->sock) == 0;
 }
 
-void w9xtls_close(w9xtls_conn *c)
+void W9XTLS_CALL w9xtls_close(w9xtls_conn *c)
 {
     if (c == NULL) return;
     if (c->ssl) {
@@ -818,23 +830,23 @@ void w9xtls_close(w9xtls_conn *c)
     free(c);
 }
 
-const char *w9xtls_conn_version(w9xtls_conn *c)
+const char *W9XTLS_CALL w9xtls_conn_version(w9xtls_conn *c)
 {
     return c ? wolfSSL_get_version(c->ssl) : "";
 }
 
-const char *w9xtls_conn_cipher(w9xtls_conn *c)
+const char *W9XTLS_CALL w9xtls_conn_cipher(w9xtls_conn *c)
 {
     const char *n = c ? wolfSSL_get_cipher_name(c->ssl) : NULL;
     return n ? n : "";
 }
 
-unsigned long w9xtls_conn_handshake_ms(w9xtls_conn *c)
+unsigned long W9XTLS_CALL w9xtls_conn_handshake_ms(w9xtls_conn *c)
 {
     return c ? c->handshake_ms : 0;
 }
 
-int w9xtls_conn_resumed(w9xtls_conn *c)
+int W9XTLS_CALL w9xtls_conn_resumed(w9xtls_conn *c)
 {
     return c ? c->resumed : 0;
 }
