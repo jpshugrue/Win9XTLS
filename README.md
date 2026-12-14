@@ -49,11 +49,11 @@ every on-target test passes on all three.
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
 | End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API) | 50/50 passing |
 | W9XPROXY end-to-end tests (native) | 42/42 passing |
-| `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95 and 98 SE |
+| `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95, 98 SE and ME |
 | Open Watcom v2 cross-build → `W9XGET.EXE` (~760 KB) | builds |
 | Import check: 70 functions from KERNEL32/USER32/WS2_32, all Win95-era | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections, DLL) | **11/11 passing** (~0.5 s full handshakes, ~0.1 s resumed, 530–609 bits entropy) |
-| Windows ME in 86Box: `RUNTESTS.BAT` | **10/10 passing** with 0.1 (avg 490 ms handshakes); DLL test not yet run |
+| Windows ME in 86Box: `RUNTESTS.BAT` (incl. DLL) | **11/11 passing** (~0.55 s full handshakes, ~0.11 s resumed) |
 | Windows 95 OSR2 + Winsock 2 update, Pentium (P54C) 166 MHz: `RUNTESTS.BAT` | **11/11 passing**, cold and warm start (avg ~1.3 s full handshakes, ~0.18 s resumed) |
 
 The local TLS tests cover:

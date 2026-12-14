@@ -91,7 +91,8 @@
       buffer being too small for www.wikipedia.org (fixed); 16/16 since
 - [x] `W9XDLLT.EXE` on Windows 98 SE: 16/16 (summary 628 ms full, 173 ms
       resumed); full `RUNTESTS.BAT` 11/11 on both 95 and 98 SE
-- [ ] `W9XDLLT.EXE` on Windows ME
+- [x] `W9XDLLT.EXE` on Windows ME: 16/16 (summary 585 ms full, 155 ms
+      resumed); full `RUNTESTS.BAT` 11/11
 - [ ] Windows 98 SE in 86Box froze completely when `RUNTESTS.BAT` ran from
       the CD image, but runs fine from `C:\W9XTLS`. Cause not found
       (suspect the emulated CD drive); copy files to the hard disk first
