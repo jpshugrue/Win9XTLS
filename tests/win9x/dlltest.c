@@ -101,7 +101,7 @@ static void fetch(w9xtls_ctx *ctx, const char *label, const char *url,
 
 static void part2(void)
 {
-    static char buf[65536];
+    static char buf[524288];    /* www.wikipedia.org is ~120 KB */
     w9xtls_ctx *ctx;
     long len = 0;
     int st = 0, rc;

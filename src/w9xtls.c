@@ -813,10 +813,11 @@ void W9XTLS_CALL w9xtls_close(w9xtls_conn *c)
             !c->did_read && wolfSSL_version(c->ssl) == TLS1_3_VERSION) {
             /* Closed without ever reading (e.g. a handshake benchmark): the
              * server's NewSessionTicket arrives about one round trip after
-             * the handshake. Wait briefly for it so it can be kept. Normal
+             * the handshake. Wait briefly for it so it can be kept (500 ms:
+             * 250 ms was sometimes too short for Wikipedia on a Pentium). Normal
              * HTTP use never gets here: reading the response processes it. */
             char b;
-            c->timeout_ms = 250;
+            c->timeout_ms = 500;
             wolfSSL_peek(c->ssl, &b, 1);
             sess_maybe_store(c);
         }

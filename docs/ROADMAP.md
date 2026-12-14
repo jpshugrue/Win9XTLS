@@ -85,7 +85,11 @@
 - [x] DLL build (`W9XTLS.DLL`): `__stdcall`, plain export names, import
       library and `W9XTLS.DEF`, VB5/6 and Delphi declarations, export and
       binding consistency tests
-- [ ] Run `W9XDLLT.EXE` on Windows 95, 98 SE and ME
+- [x] `W9XDLLT.EXE` on Windows 95 OSR2 (P166): all 28 exports found by
+      name, stdcall calls correct, fetches work (Wikipedia summary 1609 ms
+      full, 231 ms resumed). Its one failure was the test's own 64 KB
+      buffer being too small for www.wikipedia.org (fixed)
+- [ ] `W9XDLLT.EXE` on Windows 98 SE and ME
 - [ ] Try the VB and Delphi declarations in real VB5/VB6/Delphi projects
 - [ ] Loading extra roots from a `ROOTS.PEM` next to the .exe
 

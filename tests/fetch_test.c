@@ -63,7 +63,8 @@ int main(int argc, char **argv)
     ok(rc == W9XTLS_OK && st == 404, "fetch_mem: HTTP 404 is a status, not an error", rc);
 
     rc = mem("/big", buf, 1000, &len, &st);
-    ok(rc == W9XTLS_ERR_BUFFER && len == 1048576L && st == 200,
+    ok(rc == W9XTLS_ERR_BUFFER && len == 1048576L && st == 200 &&
+       strcmp(w9xtls_last_error_detail(), "body is 1048576 bytes, buffer holds 1000") == 0,
        "fetch_mem: too small for Content-Length body -> ERR_BUFFER + size", rc);
 
     memset(buf, 0, sizeof(buf));

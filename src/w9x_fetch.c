@@ -231,11 +231,12 @@ W9XTLS_API int W9XTLS_CALL w9xtls_fetch_mem(w9xtls_ctx *ctx, const char *url,
     k.cap = bufsize;
     rc = fetch(ctx, url, extra_headers, &k, http_status);
     if (body_len) *body_len = k.total;
-    if (rc == W9XTLS_OK && k.total > k.cap) {
+    if (rc == W9XTLS_OK && k.total > k.cap)
         rc = W9XTLS_ERR_BUFFER;
-        w9xtls__set_detail("response larger than the buffer", NULL);
-    } else if (rc == W9XTLS_ERR_BUFFER) {
-        w9xtls__set_detail("response larger than the buffer", NULL);
+    if (rc == W9XTLS_ERR_BUFFER) {
+        char sizes[80];
+        sprintf(sizes, "body is %ld bytes, buffer holds %ld", k.total, k.cap);
+        w9xtls__set_detail(sizes, NULL);
     }
     if (rc == W9XTLS_OK && k.stored < k.cap) buf[k.stored] = '\0';
     return rc;
