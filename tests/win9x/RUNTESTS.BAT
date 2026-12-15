@@ -71,8 +71,12 @@ IF NOT ERRORLEVEL 1 ECHO     PROBLEM - accepted an untrusted root >> %OUT%
 
 ECHO [11] W9XTLS.DLL (W9XDLLT)
 ECHO [11] W9XTLS.DLL (W9XDLLT) >> %OUT%
+REM Explorer hides .DLL files by default, so copying with Explorer can
+REM leave W9XTLS.DLL behind: check before running the test.
 IF NOT EXIST W9XDLLT.EXE ECHO     skipped - W9XDLLT.EXE not here >> %OUT%
-IF EXIST W9XDLLT.EXE W9XDLLT C:\W9XTLS >> %OUT%
+IF NOT EXIST W9XTLS.DLL ECHO     skipped - W9XTLS.DLL not here >> %OUT%
+IF NOT EXIST W9XTLS.DLL ECHO W9XTLS.DLL missing: copy with COPY D:\*.* C:\W9XTLS
+IF EXIST W9XDLLT.EXE IF EXIST W9XTLS.DLL W9XDLLT C:\W9XTLS >> %OUT%
 
 ECHO Done. Results are in %OUT%
 TYPE %OUT% | MORE

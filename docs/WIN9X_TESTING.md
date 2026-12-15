@@ -102,7 +102,9 @@ Things to record for each emulator and for real hardware:
 **Run the tests from the hard disk.** Copy everything off the CD first
 (`MD C:\W9XTLS`, then `COPY D:\*.* C:\W9XTLS`) and run `RUNTESTS` from
 `C:\W9XTLS`. Windows 98 SE in 86Box once froze completely when the tests ran
-straight from the CD image.
+straight from the CD image. Use the `COPY` command rather than selecting
+files in Explorer: Explorer hides `.DLL` files by default, so `W9XTLS.DLL`
+gets left behind.
 
 ### Wrong-clock test (optional, manual)
 
