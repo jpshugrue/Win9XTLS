@@ -13,6 +13,7 @@
 #include "w9xtls.h"
 #include "w9xtls_int.h"
 #include "w9x_http.h"
+#include "w9x_platform.h"
 
 #define MAX_REDIRECTS 5
 #define URL_CAP       2048
@@ -145,6 +146,7 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
     w9xhttp_io io;
     w9xhttp_req q;
     int hops, rc = W9XTLS_ERR_REDIRECT;
+    unsigned long limit = w9xtls__ctx_deadline(ctx), deadline = 0;
 
     if (http_status) *http_status = 0;
     if (ctx == NULL || url_in == NULL) return W9XTLS_ERR_ARG;
@@ -157,6 +159,10 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
     path = (char *)malloc(PATH_CAP);
     extra = (char *)malloc((extra_in ? strlen(extra_in) : 0) + 32);
     if (!url || !host || !path || !extra) { rc = W9XTLS_ERR_NOMEM; goto out; }
+    if (limit) {
+        deadline = w9xp_ticks_ms() + limit;
+        if (deadline == 0) deadline = 1;        /* 0 means "none" */
+    }
     strcpy(url, url_in);
     strcpy(extra, extra_in ? extra_in : "");
     strcat(extra, "Connection: close\r\n");
@@ -172,7 +178,7 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
             rc = hops ? W9XTLS_ERR_REDIRECT : W9XTLS_ERR_URL;
             goto out;
         }
-        conn = w9xtls_connect(ctx, host, port, &err);
+        conn = w9xtls__connect_until(ctx, host, port, deadline, &err);
         if (conn == NULL) { rc = err; goto out; }
 
         if (port == 443) strcpy(hostport, host);
@@ -188,6 +194,12 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
         k->discard = 0;
         k->err = 0;
         r = w9xhttp_request_ex(&io, &q, &resp, on_header, on_body, k);
+        if (r == W9XHTTP_ERR_IO && w9xtls__conn_deadline_hit(conn)) {
+            w9xtls_close(conn);
+            w9xtls__set_detail("the overall time limit (deadline) ran out", NULL);
+            rc = W9XTLS_ERR_TIMEOUT;
+            goto out;
+        }
         w9xtls_close(conn);
         if (http_status) *http_status = resp.status;
 

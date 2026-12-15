@@ -21,14 +21,37 @@ static void put_u32(unsigned char *p, unsigned long v)
     p[2] = (unsigned char)(v >> 8);  p[3] = (unsigned char)v;
 }
 
+int w9xsntp_parse_reply(const unsigned char *resp, int n,
+                        const unsigned char *sent_tx, long *server_unix)
+{
+    unsigned long secs;
+    int mode, stratum;
+
+    if (resp == NULL || n < 48) return W9XSNTP_ERR_SPOOF;
+    if (memcmp(resp + 24, sent_tx, 8) != 0) return W9XSNTP_ERR_SPOOF;
+    mode = resp[0] & 7;
+    stratum = resp[1];
+    if (mode != 4 || stratum == 0 || stratum > 15 || (resp[0] >> 6) == 3)
+        return W9XSNTP_ERR_BAD;          /* not a server / kiss-o'-death /
+                                            unsynchronised                 */
+    secs = get_u32(resp + 40);           /* server transmit timestamp     */
+    if (secs == 0) return W9XSNTP_ERR_BAD;
+
+    /* NTP era 0 ends in 2036: map timestamps with the top bit clear into
+     * era 1 so this keeps working after 2036-02-07. */
+    if (secs & 0x80000000UL) *server_unix = (long)(secs - NTP_UNIX_DELTA);
+    else *server_unix = (long)(secs + (0xFFFFFFFFUL - NTP_UNIX_DELTA) + 1UL);
+    return W9XSNTP_OK;
+}
+
 int w9xsntp_query(const char *server, unsigned short port,
                   unsigned long timeout_ms, long *server_unix, long *offset_s)
 {
     unsigned char req[48], resp[68];
-    unsigned long addr, nonce, secs;
+    unsigned long addr, nonce;
     long local_before, local_after, srv;
     w9xp_sock s;
-    int n, mode, stratum;
+    int n, r;
     unsigned long deadline_start;
 
     if (server == NULL) server = "pool.ntp.org";
@@ -59,26 +82,14 @@ int w9xsntp_query(const char *server, unsigned short port,
         n = w9xp_udp_recv(s, resp, sizeof(resp), timeout_ms - elapsed);
         if (n == W9XP_TIMEOUT) { w9xp_sock_close(s); return W9XSNTP_ERR_TIME; }
         if (n < 0) { w9xp_sock_close(s); return W9XSNTP_ERR_NET; }
-        if (n < 48) continue;
         /* Ignore anything that does not echo our transmit timestamp. */
-        if (memcmp(resp + 24, req + 40, 8) != 0) continue;
+        r = w9xsntp_parse_reply(resp, n, req + 40, &srv);
+        if (r == W9XSNTP_ERR_SPOOF) continue;
         break;
     }
     w9xp_sock_close(s);
     local_after = w9xp_unix_time();
-
-    mode = resp[0] & 7;
-    stratum = resp[1];
-    if (mode != 4 || stratum == 0 || stratum > 15 || (resp[0] >> 6) == 3)
-        return W9XSNTP_ERR_BAD;          /* not a server / kiss-o'-death /
-                                            unsynchronised                 */
-    secs = get_u32(resp + 40);           /* server transmit timestamp     */
-    if (secs == 0) return W9XSNTP_ERR_BAD;
-
-    /* NTP era 0 ends in 2036: map timestamps with the top bit clear into
-     * era 1 so this keeps working after 2036-02-07. */
-    if (secs & 0x80000000UL) srv = (long)(secs - NTP_UNIX_DELTA);
-    else                     srv = (long)(secs + (0xFFFFFFFFUL - NTP_UNIX_DELTA) + 1UL);
+    if (r != W9XSNTP_OK) return r;
 
     if (server_unix) *server_unix = srv;
     if (offset_s) *offset_s = srv - (local_before + (local_after - local_before) / 2);
@@ -93,6 +104,7 @@ const char *w9xsntp_strerror(int err)
     case W9XSNTP_ERR_NET:  return "network error talking to time server";
     case W9XSNTP_ERR_TIME: return "no reply from time server";
     case W9XSNTP_ERR_BAD:  return "invalid or unsynchronised time server reply";
+    case W9XSNTP_ERR_SPOOF: return "reply was not an answer to our request";
     default:               return "unknown SNTP error";
     }
 }

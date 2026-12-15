@@ -70,6 +70,9 @@ int  w9xp_last_os_error(void);
 /* Clocks. */
 unsigned long w9xp_ticks_ms(void);  /* monotonic-ish ms counter (may wrap)  */
 long          w9xp_unix_time(void); /* seconds since 1970 per system clock  */
+/* Folder of the running program (the host .exe when inside a DLL), with a
+ * trailing separator. Returns 0, or -1 if unknown or too long for cap. */
+int           w9xp_exe_dir(char *buf, unsigned cap);
 
 /* Entropy sources. Each call adds what it can to the global pool via
  * w9x_entropy_add() and returns the number of bits it credited. */

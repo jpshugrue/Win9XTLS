@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifndef WOLFSSL_USER_SETTINGS
 #define WOLFSSL_USER_SETTINGS
@@ -15,6 +16,7 @@
 #include <wolfssl/error-ssl.h>
 #include <wolfssl/internal.h>  /* WOLFSSL_SESSION.timeout (see sess_store) */
 #include <wolfssl/wolfcrypt/error-crypt.h>
+#include <wolfssl/wolfcrypt/asn_public.h>  /* wc_SetTimeCb */
 
 #include "w9xtls.h"
 #include "w9x_platform.h"
@@ -23,6 +25,7 @@
 #include "w9x_pem.h"
 #include "w9x_ca_bundle.h"
 #include "w9x_sha256.h"
+#include "w9x_sntp.h"
 
 #define DEFAULT_TIMEOUT_MS 30000UL
 #define MAX_CA_FILE        (1024L * 1024L)
@@ -41,6 +44,14 @@ static const char DEFAULT_CIPHERS[] =
 
 #define MAX_HOST 256
 
+/* Trust anchors are loaded without checking their own validity dates
+ * (RFC 5280 6.1: a trust anchor is not a certificate to be validated). With
+ * the date check, a PC whose clock reset to 1980 would silently load no
+ * roots at all and report every site as untrusted instead of pointing at
+ * the clock. Server and intermediate certificates are still date-checked. */
+#define CA_LOAD_FLAGS WOLFSSL_LOAD_FLAG_DATE_ERR_OKAY
+
+
 /* One remembered TLS session. Resumption skips certificate verification,
  * so an entry is only ever offered to the exact host:port it was verified
  * for, and only within the context (trust store, verify mode) that made it. */
@@ -55,6 +66,7 @@ struct w9xtls_ctx {
     WOLFSSL_CTX     *wctx;
     w9xtls_options   opt;
     char             alpn[64];
+    unsigned long    deadline_ms;   /* fetch deadline; 0 = none            */
     struct sess_slot slots[W9XTLS_SESSION_SLOTS];
 };
 
@@ -65,6 +77,8 @@ struct w9xtls_conn {
     unsigned long timeout_ms;
     unsigned long handshake_ms;
     int           io_status;    /* last W9XP_* result seen by the callbacks */
+    unsigned long deadline;     /* absolute w9xp_ticks_ms() limit; 0 = none */
+    int           deadline_hit; /* a timeout came from the deadline         */
     int           resumed;      /* abbreviated handshake                    */
     int           sess_saved;   /* session already stored in ctx->slots     */
     int           did_read;     /* w9xtls_read has been called              */
@@ -80,6 +94,146 @@ struct w9xtls_conn {
 static int  g_initialised;
 static char g_seed_path[260];
 static char g_detail[256];
+
+/* ---------------------------------------------------------------------- */
+/* Library clock                                                          */
+/* ---------------------------------------------------------------------- */
+/* Certificate validity is checked against the PC clock plus g_clock_offset.
+ * The offset stays 0 unless the program asks for SNTP time (explicitly, or
+ * automatically after a certificate date error). The Windows clock itself
+ * is never changed. */
+static long          g_clock_offset;      /* seconds added to the PC clock */
+static int           g_clock_mode = W9XTLS_CLOCK_SYSTEM;
+static char          g_clock_server[128];  /* "" = SNTP default            */
+static unsigned long g_clock_last_try;     /* ticks of the last auto try   */
+static int           g_clock_tried;
+
+static int clock_auto_fix(void);
+static void set_detail(const char *a, const char *b);
+
+static time_t lib_time(time_t *t)
+{
+    time_t now = (time_t)(w9xp_unix_time() + g_clock_offset);
+    if (t) *t = now;
+    return now;
+}
+
+/* Days since 1970-01-01 for a civil date (proleptic Gregorian). */
+static long days_from_civil(int y, int m, int d)
+{
+    long era, yoe, doy, doe;
+    y -= m <= 2;
+    era = (y >= 0 ? y : y - 399) / 400;
+    yoe = y - era * 400;
+    doy = (153L * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097L + doe - 719468L;
+}
+
+/* The earliest time SNTP may claim: the date the built-in root store was
+ * generated. An attacker who spoofs SNTP replies can't wind the clock back
+ * to before this library was built (to revive long-expired certificates). */
+long w9xtls__clock_floor(void)
+{
+    const char *g = w9x_ca_bundle_generated;      /* "YYYY-MM-DD" */
+    int y = atoi(g), m = atoi(g + 5), d = atoi(g + 8);
+    return days_from_civil(y, m, d) * 86400L;
+}
+
+/* Ask SNTP and adopt its time if it's believable. Returns W9XTLS_OK, or an
+ * error with the detail set. *offset_s gets the PC clock's error. */
+static int clock_sync(const char *server, long *offset_s)
+{
+    long srv = 0, off = 0, floor_t = w9xtls__clock_floor();
+    int r;
+
+    char host[sizeof(g_clock_server)];
+    unsigned short port = 0;
+
+    if (server != NULL && *server == '\0') server = NULL;
+    if (server != NULL) {                   /* "host" or "host:port" */
+        const char *colon = strchr(server, ':');
+        if (strlen(server) >= sizeof(host)) return W9XTLS_ERR_ARG;
+        strcpy(host, server);
+        if (colon != NULL) {
+            host[colon - server] = '\0';
+            port = (unsigned short)atoi(colon + 1);
+        }
+        server = host;
+    }
+    r = w9xsntp_query(server, port, 5000, &srv, &off);
+    if (r != W9XSNTP_OK) {
+        set_detail("SNTP clock check failed", w9xsntp_strerror(r));
+        return W9XTLS_ERR_CLOCK;
+    }
+    if (srv < floor_t || srv > floor_t + 40L * 366 * 86400) {
+        set_detail("SNTP time refused: earlier than this library's build date, "
+                   "or absurdly far ahead", NULL);
+        return W9XTLS_ERR_CLOCK;
+    }
+    g_clock_offset = off;
+    if (offset_s) *offset_s = off;
+    return W9XTLS_OK;
+}
+
+/* Called after a certificate date error in automatic mode. Returns 1 if the
+ * library clock was corrected by more than 5 minutes (worth a retry). At
+ * most one SNTP attempt per 10 minutes. */
+static int clock_auto_fix(void)
+{
+    long before = g_clock_offset, off = 0;
+    char keep[sizeof(g_detail)];
+    unsigned long now = w9xp_ticks_ms();
+
+    if (g_clock_mode != W9XTLS_CLOCK_AUTO) return 0;
+    if (g_clock_tried && now - g_clock_last_try < 600000UL) return 0;
+    g_clock_tried = 1;
+    g_clock_last_try = now;
+    strcpy(keep, g_detail);
+    if (clock_sync(g_clock_server, &off) != W9XTLS_OK) {
+        /* keep the original certificate error, add why SNTP didn't help */
+        char why[sizeof(g_detail)];
+        strcpy(why, g_detail);
+        strcpy(g_detail, keep);
+        if (strlen(g_detail) + strlen(why) + 4 < sizeof(g_detail)) {
+            strcat(g_detail, " (");
+            strcat(g_detail, why);
+            strcat(g_detail, ")");
+        }
+        return 0;
+    }
+    if (labs(off - before) < 300) {
+        strcpy(g_detail, keep);   /* the clock was fine: a genuine expiry */
+        return 0;
+    }
+    return 1;
+}
+
+int W9XTLS_CALL w9xtls_set_clock_mode(int mode, const char *sntp_server)
+{
+    if (mode != W9XTLS_CLOCK_SYSTEM && mode != W9XTLS_CLOCK_AUTO) return W9XTLS_ERR_ARG;
+    if (sntp_server != NULL && strlen(sntp_server) >= sizeof(g_clock_server))
+        return W9XTLS_ERR_ARG;
+    g_clock_mode = mode;
+    strcpy(g_clock_server, sntp_server ? sntp_server : "");
+    g_clock_tried = 0;
+    if (mode == W9XTLS_CLOCK_SYSTEM) g_clock_offset = 0;
+    return W9XTLS_OK;
+}
+
+int W9XTLS_CALL w9xtls_sync_clock(const char *sntp_server, long *offset_s)
+{
+    if (offset_s) *offset_s = 0;
+    if (!g_initialised) return W9XTLS_ERR_INIT;
+    g_detail[0] = '\0';
+    return clock_sync(sntp_server, offset_s);
+}
+
+long W9XTLS_CALL w9xtls_clock_offset(void)
+{
+    return g_clock_offset;
+}
+
 
 /* ---------------------------------------------------------------------- */
 /* Diagnostics                                                            */
@@ -187,6 +341,7 @@ int W9XTLS_CALL w9xtls_global_init(const char *seed_file)
         w9xp_net_cleanup();
         return W9XTLS_ERR_INIT;
     }
+    wc_SetTimeCb(lib_time);     /* certificate dates: PC clock + offset */
     g_initialised = 1;
     g_init_count = 1;
     return W9XTLS_OK;
@@ -197,6 +352,9 @@ void W9XTLS_CALL w9xtls_global_cleanup(void)
     if (!g_initialised) return;
     if (--g_init_count > 0) return;     /* someone else still uses it */
     if (g_seed_path[0]) w9x_entropy_save_seedfile(g_seed_path);
+    wc_SetTimeCb(NULL);
+    g_clock_offset = 0;
+    g_clock_tried = 0;
     wolfSSL_Cleanup();
     w9xp_net_cleanup();
     g_initialised = 0;
@@ -229,8 +387,8 @@ int W9XTLS_CALL w9xtls_ctx_add_ca_der(w9xtls_ctx *ctx, const unsigned char *der,
 {
     int r;
     if (ctx == NULL || der == NULL || len == 0) return W9XTLS_ERR_ARG;
-    r = wolfSSL_CTX_load_verify_buffer(ctx->wctx, der, (long)len,
-                                       WOLFSSL_FILETYPE_ASN1);
+    r = wolfSSL_CTX_load_verify_buffer_ex(ctx->wctx, der, (long)len,
+                                          WOLFSSL_FILETYPE_ASN1, 0, CA_LOAD_FLAGS);
     if (r != WOLFSSL_SUCCESS) {
         set_detail_wolf("loading CA certificate", r);
         return W9XTLS_ERR_CA;
@@ -299,16 +457,16 @@ static int load_builtin_cas(w9xtls_ctx *ctx)
 {
     unsigned i, ok = 0;
     for (i = 0; i < w9x_ca_bundle_count; i++) {
-        if (wolfSSL_CTX_load_verify_buffer(ctx->wctx,
+        if (wolfSSL_CTX_load_verify_buffer_ex(ctx->wctx,
                 w9x_ca_bundle_der + w9x_ca_bundle_offset[i],
                 (long)w9x_ca_bundle_length[i],
-                WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS)
+                WOLFSSL_FILETYPE_ASN1, 0, CA_LOAD_FLAGS) == WOLFSSL_SUCCESS)
             ok++;
     }
     return (int)ok;
 }
 
-w9xtls_ctx *w9xtls_ctx_new(const w9xtls_options *opt)
+w9xtls_ctx *W9XTLS_CALL w9xtls_ctx_new(const w9xtls_options *opt)
 {
     w9xtls_ctx *ctx;
     WOLFSSL_METHOD *method;
@@ -363,6 +521,46 @@ w9xtls_ctx *w9xtls_ctx_new(const w9xtls_options *opt)
     if (ctx->opt.alpn != NULL && strlen(ctx->opt.alpn) < sizeof(ctx->alpn))
         strcpy(ctx->alpn, ctx->opt.alpn);
     return ctx;
+}
+
+void W9XTLS_CALL w9xtls_ctx_set_deadline(w9xtls_ctx *ctx, unsigned long total_ms)
+{
+    if (ctx) ctx->deadline_ms = total_ms;
+}
+
+unsigned long w9xtls__ctx_deadline(w9xtls_ctx *ctx)
+{
+    return ctx ? ctx->deadline_ms : 0;
+}
+
+void w9xtls__conn_set_deadline(w9xtls_conn *c, unsigned long deadline)
+{
+    if (c) c->deadline = deadline;
+}
+
+int w9xtls__conn_deadline_hit(w9xtls_conn *c)
+{
+    return c ? c->deadline_hit : 0;
+}
+
+int W9XTLS_CALL w9xtls_ctx_add_local_cas(w9xtls_ctx *ctx)
+{
+    char path[300];
+    int n;
+    FILE *f;
+
+    if (ctx == NULL) return W9XTLS_ERR_ARG;
+    if (w9xp_exe_dir(path, sizeof(path) - 12) != 0) return 0;
+    strcat(path, "ROOTS.PEM");
+    f = fopen(path, "rb");
+    if (f == NULL) return 0;                    /* no file: nothing to add */
+    fclose(f);
+    n = w9xtls_ctx_add_ca_file(ctx, path);
+    if (n == 0) {
+        set_detail("no certificates found in", path);
+        return W9XTLS_ERR_CA;
+    }
+    return n;                       /* count, or a negative error code */
 }
 
 /* ---------------------------------------------------------------------- */
@@ -539,10 +737,27 @@ void W9XTLS_CALL w9xtls_ctx_free(w9xtls_ctx *ctx)
 /* I/O callbacks                                                          */
 /* ---------------------------------------------------------------------- */
 
+/* Time allowed for the next socket operation: the per-operation timeout,
+ * cut short by the deadline if there is one. 0 means the deadline passed. */
+static unsigned long io_budget(w9xtls_conn *c)
+{
+    long left;
+    if (c->deadline == 0) return c->timeout_ms;
+    left = (long)(c->deadline - w9xp_ticks_ms());     /* wrap-safe */
+    if (left <= 0) { c->deadline_hit = 1; return 0; }
+    if ((unsigned long)left < c->timeout_ms) {
+        c->deadline_hit = 1;    /* if this one times out, blame the deadline */
+        return (unsigned long)left;
+    }
+    c->deadline_hit = 0;
+    return c->timeout_ms;
+}
+
 static int io_recv(WOLFSSL *ssl, char *buf, int sz, void *vctx)
 {
     w9xtls_conn *c = (w9xtls_conn *)vctx;
-    int r = w9xp_tcp_recv(c->sock, buf, sz, c->timeout_ms);
+    unsigned long budget = io_budget(c);
+    int r = budget ? w9xp_tcp_recv(c->sock, buf, sz, budget) : W9XP_TIMEOUT;
     (void)ssl;
     c->io_status = r < 0 ? r : W9XP_OK;
     if (r > 0) return r;
@@ -556,7 +771,8 @@ static int io_recv(WOLFSSL *ssl, char *buf, int sz, void *vctx)
 static int io_send(WOLFSSL *ssl, char *buf, int sz, void *vctx)
 {
     w9xtls_conn *c = (w9xtls_conn *)vctx;
-    int r = w9xp_tcp_send(c->sock, buf, sz, c->timeout_ms);
+    unsigned long budget = io_budget(c);
+    int r = budget ? w9xp_tcp_send(c->sock, buf, sz, budget) : W9XP_TIMEOUT;
     (void)ssl;
     c->io_status = r < 0 ? r : W9XP_OK;
     if (r > 0) return r;
@@ -578,7 +794,8 @@ static int is_ip_literal(const char *h)
 static int map_wolf_error(w9xtls_conn *c, int werr)
 {
     if (c->io_status == W9XP_TIMEOUT) {
-        set_detail("timed out waiting for the server", NULL);
+        set_detail(c->deadline_hit ? "the overall time limit (deadline) ran out"
+                                   : "timed out waiting for the server", NULL);
         return W9XTLS_ERR_TIMEOUT;
     }
     switch (werr) {
@@ -618,7 +835,8 @@ static void conn_free(w9xtls_conn *c)
  * NULL; ownership passes to this function). */
 static w9xtls_conn *connect_once(w9xtls_ctx *ctx, const char *host,
                                  unsigned short port, unsigned long addr,
-                                 WOLFSSL_SESSION *sess, int *err)
+                                 WOLFSSL_SESSION *sess, unsigned long deadline,
+                                 int *err)
 {
     w9xtls_conn *c;
     unsigned long t0;
@@ -634,13 +852,19 @@ static w9xtls_conn *connect_once(w9xtls_ctx *ctx, const char *host,
     c->port = port;
     strcpy(c->host, host);
     c->timeout_ms = ctx->opt.timeout_ms;
+    c->deadline = deadline;
 
     t0 = w9xp_ticks_ms();
-    r = w9xp_tcp_connect(addr, port, c->timeout_ms, &c->sock);
+    {
+        unsigned long budget = io_budget(c);
+        r = budget ? w9xp_tcp_connect(addr, port, budget, &c->sock) : W9XP_TIMEOUT;
+    }
     if (r != W9XP_OK) {
         char num[40];
         sprintf(num, "OS error %d", w9xp_last_os_error());
-        set_detail(r == W9XP_TIMEOUT ? "connect timed out" : "connect failed", num);
+        set_detail(r != W9XP_TIMEOUT ? "connect failed" :
+                   c->deadline_hit ? "the overall time limit (deadline) ran out"
+                                   : "connect timed out", num);
         *err = r == W9XP_TIMEOUT ? W9XTLS_ERR_TIMEOUT : W9XTLS_ERR_CONNECT;
         c->sock = W9XP_BAD_SOCK;
         if (sess) wolfSSL_SESSION_free(sess);
@@ -712,8 +936,17 @@ static w9xtls_conn *connect_once(w9xtls_ctx *ctx, const char *host,
     return c;
 }
 
-w9xtls_conn *w9xtls_connect(w9xtls_ctx *ctx, const char *host,
+w9xtls_conn *W9XTLS_CALL w9xtls_connect(w9xtls_ctx *ctx, const char *host,
                             unsigned short port, int *err)
+{
+    return w9xtls__connect_until(ctx, host, port, 0, err);
+}
+
+/* Connect, with an optional absolute deadline (w9xp_ticks_ms value; 0 =
+ * none) covering the TCP connect and the handshake. */
+w9xtls_conn *w9xtls__connect_until(w9xtls_ctx *ctx, const char *host,
+                                   unsigned short port,
+                                   unsigned long deadline, int *err)
 {
     w9xtls_conn *c;
     WOLFSSL_SESSION *sess = NULL;
@@ -736,14 +969,20 @@ w9xtls_conn *w9xtls_connect(w9xtls_ctx *ctx, const char *host,
 
     if (!ctx->opt.no_resumption)
         sess = sess_take(ctx, host, port);
-    c = connect_once(ctx, host, port, addr, sess, err);
+    c = connect_once(ctx, host, port, addr, sess, deadline, err);
     if (c == NULL && sess != NULL &&
         (*err == W9XTLS_ERR_HANDSHAKE || *err == W9XTLS_ERR_IO)) {
         /* A server that mishandles resumption should not cost the caller a
          * failed request: try once more with a full handshake. Certificate
          * and timeout errors are reported as they are. */
         *err = W9XTLS_OK;
-        c = connect_once(ctx, host, port, addr, NULL, err);
+        c = connect_once(ctx, host, port, addr, NULL, deadline, err);
+    }
+    if (c == NULL && *err == W9XTLS_ERR_CLOCK && clock_auto_fix()) {
+        /* The PC's clock was wrong and SNTP gave a correction: retry once
+         * with the corrected time. */
+        *err = W9XTLS_OK;
+        c = connect_once(ctx, host, port, addr, NULL, deadline, err);
     }
     if (c != NULL) c->handshake_ms = w9xp_ticks_ms() - t0;
     return c;

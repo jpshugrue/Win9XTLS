@@ -5,8 +5,23 @@
 #ifndef W9XTLS_INT_H
 #define W9XTLS_INT_H
 
+#include "w9xtls.h"
+
 /* Set the text returned by w9xtls_last_error_detail(): "a: b" (b may be
  * NULL). Not exported from W9XTLS.DLL. */
 void w9xtls__set_detail(const char *a, const char *b);
+
+/* Deadlines (absolute w9xp_ticks_ms() values; 0 = none), used by the
+ * fetch API. */
+w9xtls_conn  *w9xtls__connect_until(w9xtls_ctx *ctx, const char *host,
+                                    unsigned short port,
+                                    unsigned long deadline, int *err);
+unsigned long w9xtls__ctx_deadline(w9xtls_ctx *ctx);
+void          w9xtls__conn_set_deadline(w9xtls_conn *c, unsigned long deadline);
+int           w9xtls__conn_deadline_hit(w9xtls_conn *c);
+
+/* Earliest Unix time the SNTP clock fallback accepts (the date the built-in
+ * root store was generated). */
+long          w9xtls__clock_floor(void);
 
 #endif

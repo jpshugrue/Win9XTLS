@@ -3,9 +3,36 @@
 All notable changes to Win9XTLS. Versions follow [semantic versioning](https://semver.org/);
 `W9XTLS_ABI_VERSION` tracks the binary interface of `W9XTLS.DLL` separately.
 
-## 0.3.1 - 2026-12-14
+## 0.4.0 - 2026-12-14
 
 First public release.
+
+### Added
+- Clock fallback for PCs with a wrong date: `w9xtls_set_clock_mode()`
+  (`W9XTLS_CLOCK_AUTO` asks an SNTP server after a certificate date error
+  and retries), `w9xtls_sync_clock()`, `w9xtls_clock_offset()`. The Windows
+  clock is never changed; SNTP time before the library's build date is
+  refused. `--auto-clock` and `--sntp SERVER` in W9XGET and W9XPROXY.
+- `w9xtls_ctx_set_deadline()`: an overall time limit for each fetch,
+  covering connecting, handshakes, redirects and the download.
+- `w9xtls_ctx_add_local_cas()`: trust a `ROOTS.PEM` in the program's
+  folder. W9XGET and W9XPROXY load it automatically.
+- Fuzzing: libFuzzer/ASan/UBSan targets for the HTTP, PEM, SNTP and URL
+  parsers, `make fuzz` / `make fuzz-smoke`, and a CI job.
+- W9XDLLT checks the new functions on Windows 9x.
+
+### Fixed
+- Root certificates are loaded without checking their own dates. Before, a
+  PC whose clock had reset (e.g. to 1980) silently loaded no roots, and
+  every site failed as "not trusted" instead of pointing at the clock.
+
+### Changed
+- `W9XTLS_ABI_VERSION` stays 1: the new functions are additions.
+- `w9xsntp_parse_reply()` split out of the SNTP query (internal).
+
+## 0.3.1 - 2026-12-14
+
+Preparation for publishing (not released separately).
 
 ### Fixed
 - `w9xtls_global_init()` / `w9xtls_global_cleanup()` are now reference

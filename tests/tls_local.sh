@@ -199,6 +199,31 @@ if [ -x "$FT" ]; then
 fi
 stop_server
 
+# The SNTP clock fallback: the "PC clock" is set 10 years back, a fake SNTP
+# server gives the real time, another one an impossibly early time.
+CT="$(dirname "$W9XGET")/clock_test"
+if [ -x "$CT" ]; then
+  python3 "$HERE_TESTS/https_server.py" srv_ec.pem srv_ec.key "$PORT" >py.log 2>&1 &
+  SERVER_PID=$!
+  SP1=$((PORT + 11)); SP2=$((PORT + 12))
+  python3 "$HERE_TESTS/fake_sntp.py" $SP1 now >/dev/null 2>&1 & S1=$!
+  python3 "$HERE_TESTS/fake_sntp.py" $SP2 ancient >/dev/null 2>&1 & S2=$!
+  i=0
+  while [ $i -lt 50 ]; do
+    python3 -c "import socket; socket.create_connection(('127.0.0.1',$PORT),0.2)" 2>/dev/null && break
+    sleep 0.1; i=$((i + 1))
+  done
+  if W9XTLS_TEST_CLOCK_SKEW=-315360000 "$CT" ca_ec.pem "$PORT" $SP1 $SP2 >clock.log 2>&1; then
+    n=$(grep -c '^ok' clock.log); PASS=$((PASS + n)); grep '^ok' clock.log
+  else
+    n=$(grep -c '^ok' clock.log); PASS=$((PASS + n))
+    m=$(grep -c '^FAIL' clock.log); FAIL=$((FAIL + (m > 0 ? m : 1)))
+    sed 's/^/       /' clock.log
+  fi
+  kill $S1 $S2 2>/dev/null; wait $S1 $S2 2>/dev/null
+  stop_server
+fi
+
 # A server that issues TLS 1.3 tickets on the first connection only (as
 # Wikipedia does in effect): the client must keep resuming with that ticket.
 python3 "$HERE_TESTS/https_server.py" srv_ec.pem srv_ec.key "$PORT" --tickets-once >py.log 2>&1 &

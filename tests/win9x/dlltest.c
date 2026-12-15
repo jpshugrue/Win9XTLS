@@ -36,7 +36,9 @@ static const char *const exports[] = {
     "w9xtls_close", "w9xtls_conn_version", "w9xtls_conn_cipher",
     "w9xtls_conn_handshake_ms", "w9xtls_conn_resumed", "w9xtls_fetch_mem",
     "w9xtls_fetch_file", "w9xtls_strerror", "w9xtls_last_error_detail",
-    "w9xtls_version", "w9xtls_wolfssl_version", "w9xtls_abi_version"
+    "w9xtls_version", "w9xtls_wolfssl_version", "w9xtls_abi_version",
+    "w9xtls_ctx_add_local_cas", "w9xtls_ctx_set_deadline",
+    "w9xtls_set_clock_mode", "w9xtls_sync_clock", "w9xtls_clock_offset"
 };
 
 typedef const char *(__stdcall *str_fn)(void);
@@ -152,6 +154,32 @@ static void part2(void)
 
     rc = w9xtls_fetch_mem(ctx, "http://en.wikipedia.org/", UA, buf, sizeof(buf), &len, &st);
     ok(rc == W9XTLS_ERR_URL, "plain http:// URL refused");
+
+    {
+        long off = 0;
+        int n = w9xtls_ctx_add_local_cas(ctx);
+        printf("       ROOTS.PEM next to W9XDLLT.EXE: %d certificate(s)\n", n);
+        ok(n >= 0, "w9xtls_ctx_add_local_cas (0 = no ROOTS.PEM)");
+
+        w9xtls_ctx_set_deadline(ctx, 1);
+        rc = w9xtls_fetch_mem(ctx, "https://en.wikipedia.org/wiki/Encarta", UA,
+                              buf, sizeof(buf), &len, &st);
+        printf("       1 ms deadline: %s (%s)\n", w9xtls_strerror(rc),
+               w9xtls_last_error_detail());
+        ok(rc == W9XTLS_ERR_TIMEOUT, "an impossible deadline times out");
+        w9xtls_ctx_set_deadline(ctx, 60000);
+        fetch(ctx, "same page with a 60 s deadline",
+              "https://en.wikipedia.org/api/rest_v1/page/summary/Encarta",
+              buf, sizeof(buf), 200);
+        w9xtls_ctx_set_deadline(ctx, 0);
+
+        rc = w9xtls_sync_clock(NULL, &off);
+        printf("       SNTP: %s, this PC's clock is off by %+ld s\n",
+               w9xtls_strerror(rc), off);
+        ok(rc == W9XTLS_OK && w9xtls_clock_offset() == off, "w9xtls_sync_clock (pool.ntp.org)");
+        w9xtls_set_clock_mode(W9XTLS_CLOCK_SYSTEM, NULL);
+        ok(w9xtls_clock_offset() == 0, "back to the PC clock");
+    }
 
     w9xtls_ctx_free(ctx);
     w9xtls_global_cleanup();

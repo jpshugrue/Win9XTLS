@@ -7,6 +7,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include "w9xtls.h"
+#include <sys/time.h>
+
+static unsigned long w9xp_ticks_ms_for_test(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (unsigned long)tv.tv_sec * 1000UL + (unsigned long)tv.tv_usec / 1000UL;
+}
 
 static int pass, fail;
 static w9xtls_ctx *ctx;
@@ -127,6 +135,59 @@ int main(int argc, char **argv)
         FILE *f = fopen("fetch_none.bin", "rb");
         ok(rc == W9XTLS_ERR_REDIRECT && f == NULL, "fetch_file: no file left after an error", rc);
         if (f) fclose(f);
+    }
+
+    /* Overall deadline: /slow sends one byte every 200 ms, so every read
+     * succeeds and only the deadline can stop it. */
+    {
+        unsigned long t0 = w9xp_ticks_ms_for_test();
+        w9xtls_ctx_set_deadline(ctx, 1500);
+        rc = mem("/slow", buf, sizeof(buf), &len, &st);
+        t0 = w9xp_ticks_ms_for_test() - t0;
+        ok(rc == W9XTLS_ERR_TIMEOUT && strstr(w9xtls_last_error_detail(), "deadline") &&
+           t0 >= 1400 && t0 < 4000, "deadline stops a slow download", rc);
+        rc = mem("/redir-chain", buf, sizeof(buf), &len, &st);
+        ok(rc == W9XTLS_OK && strcmp(buf, hello) == 0,
+           "fast fetches (with redirects) finish within the deadline", rc);
+        w9xtls_ctx_set_deadline(ctx, 0);
+    }
+
+    /* ROOTS.PEM next to the program. */
+    {
+        char path[512];
+        FILE *in, *out;
+        w9xtls_ctx *c2;
+        int n, ch;
+        w9xtls_options o2;
+        strcpy(path, argv[0]);
+        if (strrchr(path, '/')) strrchr(path, '/')[1] = '\0'; else strcpy(path, "./");
+        strcat(path, "ROOTS.PEM");
+        in = fopen(argv[1], "rb");
+        out = fopen(path, "wb");
+        while (in && out && (ch = getc(in)) != EOF) putc(ch, out);
+        if (in) fclose(in);
+        if (out) fclose(out);
+        w9xtls_options_default(&o2);
+        o2.no_builtin_cas = 1;
+        c2 = w9xtls_ctx_new(&o2);
+        n = w9xtls_ctx_add_local_cas(c2);
+        sprintf(url, "https://localhost:%u/hello", port);
+        rc = w9xtls_fetch_mem(c2, url, NULL, buf, sizeof(buf), &len, &st);
+        ok(n == 1 && rc == W9XTLS_OK && st == 200, "ROOTS.PEM next to the program is trusted", rc);
+        w9xtls_ctx_free(c2);
+        remove(path);
+        c2 = w9xtls_ctx_new(&o2);
+        n = w9xtls_ctx_add_local_cas(c2);
+        rc = w9xtls_fetch_mem(c2, url, NULL, buf, sizeof(buf), &len, &st);
+        ok(n == 0 && rc == W9XTLS_ERR_VERIFY, "without ROOTS.PEM: nothing added, not trusted", rc);
+        w9xtls_ctx_free(c2);
+        out = fopen(path, "wb");
+        if (out) { fputs("not a certificate\n", out); fclose(out); }
+        c2 = w9xtls_ctx_new(&o2);
+        n = w9xtls_ctx_add_local_cas(c2);
+        ok(n < 0, "an unusable ROOTS.PEM is reported", n);
+        w9xtls_ctx_free(c2);
+        remove(path);
     }
 
     /* Init/cleanup are counted: a second component's cleanup must not shut

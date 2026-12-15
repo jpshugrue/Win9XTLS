@@ -75,7 +75,7 @@ bad = ["%s (%d args)" % (f, n) for f, n in pas_decl.items() if f in funcs and n 
 ok(not bad, "W9XTLS.PAS argument counts match the C prototypes", str(bad))
 
 hdr_codes = dict((k, int(v)) for k, v in
-                 re.findall(r"#define (W9XTLS_(?:OK|ERR_\w+|TLS\w*|ABI_VERSION))\s+\(?(-?\d+)\)?", read("include", "w9xtls.h")))
+                 re.findall(r"#define (W9XTLS_(?:OK|ERR_\w+|TLS\w*|ABI_VERSION|CLOCK_\w+))\s+\(?(-?\d+)\)?", read("include", "w9xtls.h")))
 bas_codes = dict((k, int(v)) for k, v in re.findall(r"Public Const (W9XTLS_\w+) As Long = (-?\d+)", bas))
 pas_codes = dict((k, int(v)) for k, v in re.findall(r"^\s*(W9XTLS_\w+)\s*=\s*(-?\d+);", pas, re.M))
 ok(bas_codes == hdr_codes, "W9XTLS.BAS constants match the header",

@@ -81,10 +81,10 @@
 - [x] One-call fetch (`w9xtls_fetch_mem` / `w9xtls_fetch_file`) with safe
       redirect following (https only, at most 5)
 - [ ] gzip decoding (zlib) for the fetch API
-- [ ] Clock fallback: use SNTP time for certificate checks when the PC's
+- [x] Clock fallback: use SNTP time for certificate checks when the PC's
       clock is wrong (flat CMOS batteries are common on old hardware)
-- [ ] Overall deadline for a fetch, not just a per-read timeout
-- [ ] Fuzz the HTTP and PEM parsers in CI
+- [x] Overall deadline for a fetch, not just a per-read timeout
+- [x] Fuzz the HTTP, PEM, SNTP and URL parsers in CI
 - [ ] Optional upstream HTTP proxy support (CONNECT) for networks that need it
 - [ ] Optional non-blocking API for GUI apps (message-loop friendly)
 - [x] DLL build (`W9XTLS.DLL`): `__stdcall`, plain export names, import
@@ -102,7 +102,7 @@
       the CD image, but runs fine from `C:\W9XTLS`. Cause not found
       (suspect the emulated CD drive); copy files to the hard disk first
 - [ ] Try the VB and Delphi declarations in real VB5/VB6/Delphi projects
-- [ ] Loading extra roots from a `ROOTS.PEM` next to the .exe
+- [x] Loading extra roots from a `ROOTS.PEM` next to the .exe
 
 ## Later
 - [ ] NT4 / 2000 verification

@@ -104,6 +104,19 @@ Things to record for each emulator and for real hardware:
 `C:\W9XTLS`. Windows 98 SE in 86Box once froze completely when the tests ran
 straight from the CD image.
 
+### Wrong-clock test (optional, manual)
+
+To see the clock fallback work: set the VM's date back, e.g. to 2015, in
+**Control Panel → Date/Time**. Then:
+
+```
+W9XGET -v https://en.wikipedia.org/              (fails: certificate dates)
+W9XGET -v --auto-clock https://en.wikipedia.org/ (works, and says how far off
+                                                  the PC's clock is)
+```
+
+Set the date back to today afterwards.
+
 ### W9XTLS.DLL
 
 `RUNTESTS.BAT` runs `W9XDLLT C:\W9XTLS` as test [11] when `W9XDLLT.EXE` is on

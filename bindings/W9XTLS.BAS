@@ -43,6 +43,10 @@ Public Const W9XTLS_TLS_ANY As Long = 0
 Public Const W9XTLS_TLS12 As Long = 12
 Public Const W9XTLS_TLS13 As Long = 13
 
+' Clock modes (w9xtls_set_clock_mode)
+Public Const W9XTLS_CLOCK_SYSTEM As Long = 0
+Public Const W9XTLS_CLOCK_AUTO As Long = 1
+
 ' Matches struct w9xtls_options: eight 4-byte fields. Fill it with
 ' w9xtls_options_default before changing fields. cipher_list and alpn are
 ' C string pointers: leave them 0 (library defaults).
@@ -74,6 +78,8 @@ Public Declare Function w9xtls_ctx_add_ca_pem Lib "W9XTLS.DLL" (ByVal ctx As Lon
 Public Declare Function w9xtls_ctx_add_ca_file Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal path As String) As Long
 Public Declare Function w9xtls_builtin_ca_count Lib "W9XTLS.DLL" () As Long
 Public Declare Sub w9xtls_ctx_forget_sessions Lib "W9XTLS.DLL" (ByVal ctx As Long)
+' Adds ROOTS.PEM from the program's folder: count, 0 if none, < 0 if unusable
+Public Declare Function w9xtls_ctx_add_local_cas Lib "W9XTLS.DLL" (ByVal ctx As Long) As Long
 
 ' ---- Connections -------------------------------------------------------
 Public Declare Function w9xtls_connect Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal host As String, ByVal port As Long, err As Long) As Long
@@ -96,6 +102,14 @@ Public Declare Function w9xtls_conn_resumed Lib "W9XTLS.DLL" (ByVal conn As Long
 ' buf: first element of a Byte array of at least bufsize bytes.
 Public Declare Function w9xtls_fetch_mem Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal url As String, ByVal extra_headers As String, buf As Byte, ByVal bufsize As Long, body_len As Long, http_status As Long) As Long
 Public Declare Function w9xtls_fetch_file Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal url As String, ByVal extra_headers As String, ByVal path As String, body_len As Long, http_status As Long) As Long
+' Overall time limit (ms) for each fetch on this context; 0 = none
+Public Declare Sub w9xtls_ctx_set_deadline Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal total_ms As Long)
+
+' ---- Clock (for PCs with a wrong date) ------------------------------------
+' sntp_server: "" for pool.ntp.org
+Public Declare Function w9xtls_set_clock_mode Lib "W9XTLS.DLL" (ByVal mode As Long, ByVal sntp_server As String) As Long
+Public Declare Function w9xtls_sync_clock Lib "W9XTLS.DLL" (ByVal sntp_server As String, offset_s As Long) As Long
+Public Declare Function w9xtls_clock_offset Lib "W9XTLS.DLL" () As Long
 
 ' ---- Diagnostics (C string pointers: wrap them in W9xStr) -----------------
 Public Declare Function w9xtls_strerror Lib "W9XTLS.DLL" (ByVal err As Long) As Long

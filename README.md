@@ -43,15 +43,16 @@ speed and for the RDTSC timer used in entropy gathering.
 
 ## Status
 
-Version 0.3.1. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
+Version 0.4.0. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
 every on-target test passes on all three.
 
 | What | State |
 |---|---|
 | Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
-| End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API) | 53/53 passing |
-| W9XPROXY end-to-end tests (native) | 42/42 passing |
+| End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API and clock fallback) | 67/67 passing |
+| W9XPROXY end-to-end tests (native) | 45/45 passing |
+| Fuzzing: HTTP, PEM, SNTP and URL parsers (libFuzzer in CI, ASan/UBSan) | no findings (10 million mutations each locally) |
 | `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95, 98 SE and ME |
 | Open Watcom v2 cross-build → `W9XGET.EXE`, `W9XPROXY.EXE`, `W9XTLS.DLL` (~800 KB each) | builds (also in CI) |
 | Import check: only KERNEL32/USER32/WS2_32 functions present on Windows 95 | passing |
@@ -114,7 +115,12 @@ W9XGET --bench 5 https://www.google.com/  time 5 handshakes (2nd onward
                                         are resumed; add --no-resume to
                                         time full handshakes only)
 W9XGET --list-cas                       list the built-in roots
+W9XGET --auto-clock https://...         if the PC's date is wrong, use
+                                        internet time for the check
 ```
+
+A `ROOTS.PEM` file next to `W9XGET.EXE` or `W9XPROXY.EXE` adds trusted
+roots without a rebuild.
 
 ## W9XPROXY: modern HTTPS for programs you can't recompile
 
@@ -144,6 +150,8 @@ addresses with **`http://`**.
   (`https-resumed` in the log), skipping the key exchange and the
   certificate-chain check, the slow part on a Pentium.
 - **`http://w9xproxy/`** shows a status page.
+- **Wrong PC date?** `W9XPROXY --auto-clock` uses internet time for
+  certificate checks when the PC's clock is off (shown on the status page).
 - **Some sites block 1990s browsers by their User-Agent** (they answer 403).
   `W9XPROXY --user-agent "Mozilla/5.0 ..."` sends a modern one instead.
 
@@ -231,7 +239,16 @@ buffer was too small. Repeat calls to the same site resume the TLS session.
   libraries) can each call `w9xtls_global_init()` / `w9xtls_global_cleanup()`.
 - **The clock matters.** Certificate checks fail if the PC's date is wrong,
   common on old machines with flat CMOS batteries. `W9XTLS_ERR_CLOCK` tells
-  you when that's the likely cause; `W9XGET --time` checks the clock.
+  you when that's the likely cause. `w9xtls_set_clock_mode(W9XTLS_CLOCK_AUTO,
+  NULL)` makes the library ask an internet time server (SNTP) after such an
+  error and retry with the corrected time; it never changes the Windows
+  clock. See the security note below.
+- **Time limits.** `timeout_ms` limits each network operation;
+  `w9xtls_ctx_set_deadline()` limits each whole fetch, so a server that
+  drips data slowly can't hold your program up.
+- **Let users add roots.** `w9xtls_ctx_add_local_cas()` trusts a `ROOTS.PEM`
+  in your program's folder, so users can add or (with `no_builtin_cas`)
+  replace roots without a new build.
 - **Visual Basic and Delphi:** the declarations in `bindings/` are checked
   against the header by the test suite, but have not yet been compiled in
   real VB5/VB6 or Delphi projects. Reports welcome.
@@ -246,7 +263,13 @@ buffer was too small. Repeat calls to the same site resume the TLS session.
 - **No revocation checking** (no OCSP or CRL), like most embedded clients.
 - **The root store ages.** The built-in roots are a snapshot of Mozilla's
   store (see `certs/MANIFEST.md`); update to new releases, or add roots with
-  `w9xtls_ctx_add_ca_file()`.
+  `ROOTS.PEM` or `w9xtls_ctx_add_ca_file()`.
+- **Internet time isn't authenticated.** With the clock fallback on, someone
+  who can tamper with your traffic could feed a wrong time. The library
+  refuses any time earlier than its own build date, so that can't revive
+  long-expired certificates; it's off unless a program turns it on.
+- **The parsers are fuzzed** (HTTP, PEM, SNTP, URLs) in CI with libFuzzer
+  and AddressSanitizer: `make fuzz-smoke`, or `make fuzz` with clang.
 - **Randomness** comes from a conservative entropy pool (see
   `docs/DESIGN.md`); it is the part most worth reviewing.
 - To report a vulnerability, see [SECURITY.md](SECURITY.md).

@@ -1,0 +1,4 @@
+HTTP/1.0 200 OK
+Set-Cookie: a=1; Secure
+
+until close

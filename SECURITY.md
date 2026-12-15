@@ -34,7 +34,10 @@ API is small, so upgrading should be straightforward.
 These are documented design choices:
 
 - No certificate revocation checking (OCSP/CRL).
-- Certificate validity depends on the computer's clock.
+- Certificate validity depends on the computer's clock. The optional SNTP
+  clock fallback (`W9XTLS_CLOCK_AUTO`, `--auto-clock`) trusts an
+  unauthenticated time source, limited by a floor at the library's build
+  date.
 - The built-in root store is a snapshot and ages; update to new releases.
 - The library must be used from one thread at a time.
 - `insecure_no_verify` / `W9XGET --insecure` disable verification on

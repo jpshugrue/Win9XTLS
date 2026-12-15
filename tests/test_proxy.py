@@ -22,6 +22,7 @@ WORK = os.path.join(ROOT, "build", "posix", "proxy-test")
 BASE = int(os.environ.get("PROXY_TEST_PORT", "45400"))
 P_PROXY, P_TLS, P_TLS_BAD, P_PLAIN, P_CLOSED = BASE, BASE + 1, BASE + 2, BASE + 3, BASE + 4
 P_TLS_ONCE = BASE + 5
+P_SNTP = BASE + 6
 
 PASS = FAIL = 0
 procs = []
@@ -74,9 +75,10 @@ def wait_port(port, timeout=10):
     return False
 
 
-def start(args, port, log):
+def start(args, port, log, env=None):
     p = subprocess.Popen(args, cwd=WORK, stdout=open(os.path.join(WORK, log), "w"),
-                         stderr=subprocess.STDOUT)
+                         stderr=subprocess.STDOUT,
+                         env=dict(os.environ, **env) if env else None)
     procs.append(p)
     if not wait_port(port):
         raise RuntimeError("did not start: %s (see %s)" % (args, log))
@@ -332,6 +334,28 @@ def main():
        "keeps resuming when the server sends no new ticket", "\n".join(lines))
     stop(px)
     stop(once)
+
+    # --- --auto-clock: this "PC" is 10 years behind ---------------------------
+    skew = {"W9XTLS_TEST_CLOCK_SKEW": "-315360000"}
+    sntp = subprocess.Popen([sys.executable, os.path.join(HERE, "fake_sntp.py"),
+                             str(P_SNTP), "now"], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    procs.append(sntp)
+    px = start(proxy_args("--https-port", str(P_TLS)), P_PROXY, "proxy_skew.log", skew)
+    st, h, body, sl = get("http://localhost/hello")
+    ok(st == 502 and b"Certificate problem" in body and b"--auto-clock" in body,
+       "wrong clock: certificate page suggests --auto-clock", body.decode("latin-1")[:300])
+    stop(px)
+    px = start(proxy_args("--https-port", str(P_TLS), "--auto-clock", "--sntp",
+                          "127.0.0.1:%d" % P_SNTP), P_PROXY, "proxy_clock.log", skew)
+    st, h, body, sl = get("http://localhost/hello")
+    ok(st == 200 and body.startswith(b"Win9XTLS says hello"),
+       "--auto-clock: internet time fixes the certificate check", sl)
+    st, h, body, sl = get("http://w9xproxy/")
+    ok(st == 200 and b"internet time (SNTP)" in body and b"clock is 3650 days slow" in body,
+       "status page shows the clock correction", body.decode("latin-1")[-600:])
+    stop(px)
+    stop(sntp)
 
     # --- --no-rewrite ----------------------------------------------------------
     px = start(proxy_args("--https-port", str(P_TLS), "--no-rewrite"), P_PROXY, "proxy_nr.log")

@@ -51,6 +51,9 @@ const
   W9XTLS_TLS12   = 12;
   W9XTLS_TLS13   = 13;
 
+  W9XTLS_CLOCK_SYSTEM = 0;
+  W9XTLS_CLOCK_AUTO   = 1;
+
 type
   PW9xTlsCtx  = Pointer;
   PW9xTlsConn = Pointer;
@@ -83,6 +86,8 @@ function  w9xtls_ctx_add_ca_pem(ctx: PW9xTlsCtx; pem: PAnsiChar; len: Cardinal):
 function  w9xtls_ctx_add_ca_file(ctx: PW9xTlsCtx; path: PAnsiChar): Integer; stdcall; external W9XTLS_DLL;
 function  w9xtls_builtin_ca_count: Cardinal; stdcall; external W9XTLS_DLL;
 procedure w9xtls_ctx_forget_sessions(ctx: PW9xTlsCtx); stdcall; external W9XTLS_DLL;
+{ Adds ROOTS.PEM from the program's folder: count, 0 if none, < 0 if unusable }
+function  w9xtls_ctx_add_local_cas(ctx: PW9xTlsCtx): Integer; stdcall; external W9XTLS_DLL;
 
 { Connections }
 function  w9xtls_connect(ctx: PW9xTlsCtx; host: PAnsiChar; port: Word; var err: Integer): PW9xTlsConn; stdcall; external W9XTLS_DLL;
@@ -104,6 +109,13 @@ function  w9xtls_fetch_mem(ctx: PW9xTlsCtx; url, extra_headers: PAnsiChar;
             var http_status: Integer): Integer; stdcall; external W9XTLS_DLL;
 function  w9xtls_fetch_file(ctx: PW9xTlsCtx; url, extra_headers, path: PAnsiChar;
             var body_len: Longint; var http_status: Integer): Integer; stdcall; external W9XTLS_DLL;
+{ Overall time limit (ms) for each fetch on this context; 0 = none }
+procedure w9xtls_ctx_set_deadline(ctx: PW9xTlsCtx; total_ms: Cardinal); stdcall; external W9XTLS_DLL;
+
+{ Clock (for PCs with a wrong date); sntp_server nil = pool.ntp.org }
+function  w9xtls_set_clock_mode(mode: Integer; sntp_server: PAnsiChar): Integer; stdcall; external W9XTLS_DLL;
+function  w9xtls_sync_clock(sntp_server: PAnsiChar; var offset_s: Longint): Integer; stdcall; external W9XTLS_DLL;
+function  w9xtls_clock_offset: Longint; stdcall; external W9XTLS_DLL;
 
 { Diagnostics }
 function  w9xtls_strerror(err: Integer): PAnsiChar; stdcall; external W9XTLS_DLL;

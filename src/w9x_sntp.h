@@ -19,7 +19,8 @@ extern "C" {
 #define W9XSNTP_ERR_DNS  (-1)
 #define W9XSNTP_ERR_NET  (-2)
 #define W9XSNTP_ERR_TIME (-3)   /* no reply in time                      */
-#define W9XSNTP_ERR_BAD  (-4)   /* malformed / unsynchronised / spoofed  */
+#define W9XSNTP_ERR_BAD  (-4)   /* malformed / unsynchronised            */
+#define W9XSNTP_ERR_SPOOF (-5)  /* not an answer to our request          */
 
 /* Query `server` (default "pool.ntp.org" if NULL) on `port` (0 = 123).
  * On success *server_unix is the server's time (seconds since 1970) and
@@ -27,6 +28,12 @@ extern "C" {
 int w9xsntp_query(const char *server, unsigned short port,
                   unsigned long timeout_ms, long *server_unix, long *offset_s);
 
+/* Check one reply packet: length, that it echoes sent_tx (the 8-byte
+ * transmit timestamp of our request), server mode, stratum and a non-zero
+ * time. Returns W9XSNTP_OK with *server_unix set, W9XSNTP_ERR_SPOOF if it
+ * isn't an answer to our request (keep waiting), or W9XSNTP_ERR_BAD. */
+int w9xsntp_parse_reply(const unsigned char *resp, int n,
+                        const unsigned char *sent_tx, long *server_unix);
 const char *w9xsntp_strerror(int err);
 
 #ifdef __cplusplus

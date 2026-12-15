@@ -35,7 +35,7 @@
 extern "C" {
 #endif
 
-#define W9XTLS_VERSION_STRING "0.3.1"
+#define W9XTLS_VERSION_STRING "0.4.0"
 
 /* Calling convention and linkage of every function below. */
 #if defined(_WIN32) || defined(__NT__)
@@ -134,6 +134,13 @@ W9XTLS_API int W9XTLS_CALL w9xtls_ctx_add_ca_der(w9xtls_ctx *ctx, const unsigned
 W9XTLS_API int W9XTLS_CALL w9xtls_ctx_add_ca_pem(w9xtls_ctx *ctx, const char *pem, size_t len);
 W9XTLS_API int W9XTLS_CALL w9xtls_ctx_add_ca_file(w9xtls_ctx *ctx, const char *path); /* DER or PEM */
 
+/* Add the certificates in ROOTS.PEM in the program's own folder (the .exe's
+ * folder, also when called from W9XTLS.DLL), so users can add roots, or
+ * replace the built-in ones (with no_builtin_cas), without a rebuild.
+ * Returns the number added, 0 if there is no ROOTS.PEM, or a negative error
+ * if the file exists but can't be used. */
+W9XTLS_API int W9XTLS_CALL w9xtls_ctx_add_local_cas(w9xtls_ctx *ctx);
+
 /* Number of built-in root certificates compiled in. */
 W9XTLS_API unsigned W9XTLS_CALL w9xtls_builtin_ca_count(void);
 
@@ -207,6 +214,44 @@ W9XTLS_API int W9XTLS_CALL w9xtls_fetch_mem(w9xtls_ctx *ctx, const char *url,
 W9XTLS_API int W9XTLS_CALL w9xtls_fetch_file(w9xtls_ctx *ctx, const char *url,
         const char *extra_headers, const char *path,
         long *body_len, int *http_status);
+
+/* Overall time limit for each w9xtls_fetch_mem / _file call on this
+ * context: connecting, handshakes, redirects and the whole download must
+ * finish within total_ms, or the call fails with W9XTLS_ERR_TIMEOUT. 0 (the
+ * default) means no overall limit; the per-operation timeout_ms still
+ * applies. Name lookups (DNS) can't be interrupted on Windows 9x and may
+ * add to it. */
+W9XTLS_API void W9XTLS_CALL w9xtls_ctx_set_deadline(w9xtls_ctx *ctx, unsigned long total_ms);
+
+/* ---- Clock ------------------------------------------------------------- */
+
+/* Certificate checks need the right date, and old PCs often have the wrong
+ * one (flat CMOS battery). The library can use internet time (SNTP) for its
+ * certificate checks instead, without changing the Windows clock. Settings
+ * are process-wide.
+ *
+ * SNTP is not authenticated: someone who can tamper with your network
+ * traffic could feed a wrong time. The library refuses any time earlier
+ * than its own build date, so that can't revive long-expired certificates,
+ * but leave the mode at W9XTLS_CLOCK_SYSTEM if the PC's clock is right. */
+#define W9XTLS_CLOCK_SYSTEM 0   /* use the PC clock (default)              */
+#define W9XTLS_CLOCK_AUTO   1   /* after a certificate date error, ask SNTP
+                                   once (at most every 10 minutes), and if
+                                   the PC clock is off by over 5 minutes,
+                                   use the corrected time and retry        */
+
+/* sntp_server: NULL or "" for pool.ntp.org, or "host" / "host:port".
+ * W9XTLS_CLOCK_SYSTEM also drops any correction in effect. */
+W9XTLS_API int  W9XTLS_CALL w9xtls_set_clock_mode(int mode, const char *sntp_server);
+
+/* Ask an SNTP server now and use its time for certificate checks from then
+ * on. *offset_s (may be NULL) gets how far the PC clock is off: positive
+ * means it is slow. Returns W9XTLS_OK or W9XTLS_ERR_CLOCK. */
+W9XTLS_API int  W9XTLS_CALL w9xtls_sync_clock(const char *sntp_server, long *offset_s);
+
+/* Seconds currently added to the PC clock for certificate checks (0 if
+ * none). */
+W9XTLS_API long W9XTLS_CALL w9xtls_clock_offset(void);
 
 /* ---- Diagnostics ------------------------------------------------------- */
 

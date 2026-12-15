@@ -96,6 +96,7 @@ W9XGET      := $(OUT)/w9xget$(EXE)
 PROXY_OBJ   := $(OBJ)/tools/w9xproxy.$(OBJEXT)
 W9XPROXY    := $(OUT)/w9xproxy$(EXE)
 
+.PHONY: fuzz fuzz-smoke
 .PHONY: all lib tool dll test unit tls-test proxy-test c89check check-imports cas clean \
         wolfssl-check iso
 
@@ -205,9 +206,47 @@ $(UNIT_BIN): $(UNIT_SRC) tests/sntp_probe.c $(wildcard include/*.h src/*.h)
 	   tests/sntp_probe.c src/w9x_sntp.c src/platform_posix.c \
 	   src/w9x_entropy.c src/w9x_sha256.c
 
+# ---- Fuzzing (native) --------------------------------------------------------
+# fuzz-smoke: every target with AddressSanitizer + UBSan, over its seed
+#             corpus plus random mutations (works with gcc or clang).
+# fuzz:       coverage-guided libFuzzer runs (clang), FUZZ_TIME seconds each.
+FUZZ_TARGETS := http pem sntp url
+FUZZ_SRC_http := src/w9x_http.c
+FUZZ_SRC_pem  := src/w9x_pem.c
+FUZZ_SRC_sntp := src/w9x_sntp.c src/platform_posix.c src/w9x_entropy.c src/w9x_sha256.c
+FUZZ_SRC_url  := src/w9x_http.c
+FUZZ_FLAGS    := -g -O1 -Isrc -Iinclude -fsanitize=address,undefined -fno-sanitize-recover=all
+FUZZ_ITERS    ?= 20000
+FUZZ_TIME     ?= 60
+FUZZ_CC       ?= clang
+
+fuzz-smoke:
+	@mkdir -p build/fuzz
+	@set -e; for t in $(FUZZ_TARGETS); do \
+	  case $$t in http) src="$(FUZZ_SRC_http)";; pem) src="$(FUZZ_SRC_pem)";; \
+	    sntp) src="$(FUZZ_SRC_sntp)";; url) src="$(FUZZ_SRC_url)";; esac; \
+	  $(CC) $(FUZZ_FLAGS) -o build/fuzz/smoke_$$t tests/fuzz/fuzz_$$t.c \
+	    tests/fuzz/standalone.c $$src; \
+	  build/fuzz/smoke_$$t -n $(FUZZ_ITERS) tests/fuzz/corpus/$$t/*; \
+	done
+
+fuzz:
+	@mkdir -p build/fuzz
+	@set -e; for t in $(FUZZ_TARGETS); do \
+	  case $$t in http) src="$(FUZZ_SRC_http)";; pem) src="$(FUZZ_SRC_pem)";; \
+	    sntp) src="$(FUZZ_SRC_sntp)";; url) src="$(FUZZ_SRC_url)";; esac; \
+	  $(FUZZ_CC) $(FUZZ_FLAGS) -fsanitize=fuzzer -o build/fuzz/fuzz_$$t \
+	    tests/fuzz/fuzz_$$t.c $$src; \
+	  mkdir -p build/fuzz/corpus_$$t; \
+	  build/fuzz/fuzz_$$t -max_total_time=$(FUZZ_TIME) -max_len=16384 \
+	    -artifact_prefix=build/fuzz/crash_$${t}_ build/fuzz/corpus_$$t tests/fuzz/corpus/$$t; \
+	done
+
 tls-test:
 	$(MAKE) TARGET=posix all
 	cc -O1 -g -Wall -Wextra -Iinclude -o build/posix/fetch_test tests/fetch_test.c \
+	   build/posix/libw9xtls.a
+	cc -O1 -g -Wall -Wextra -Iinclude -o build/posix/clock_test tests/clock_test.c \
 	   build/posix/libw9xtls.a
 	sh tests/tls_local.sh build/posix/w9xget
 

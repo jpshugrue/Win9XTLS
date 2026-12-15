@@ -133,3 +133,26 @@ the roadmap.
   session resumption keeps repeat calls cheap. Redirects are followed only
   to `https://` (a redirect to `http://` is an error, never a silent
   downgrade), at most 5.
+
+## Time
+
+- **Library clock:** certificate dates are checked against the PC clock
+  plus an offset (wolfSSL's `wc_SetTimeCb`). The offset is 0 unless the
+  program calls `w9xtls_sync_clock()` or sets `W9XTLS_CLOCK_AUTO`, in which
+  case a certificate date error triggers one SNTP query (at most every 10
+  minutes) and a retry if the PC clock is off by more than 5 minutes. The
+  Windows clock is never changed.
+- **Rollback floor:** SNTP time earlier than the date the built-in root
+  store was generated is refused, as is time more than 40 years later, so
+  spoofed time can't revive certificates that expired before the build.
+- **Trust anchors are loaded without date checks** (RFC 5280 6.1). With the
+  check, a PC whose clock reset to 1980 loaded no roots at all and reported
+  every site as untrusted instead of pointing at the clock.
+- **Deadlines:** `w9xtls_ctx_set_deadline()` turns into an absolute tick
+  value per fetch; every socket wait (connect, handshake, reads, writes,
+  redirects) is cut short to the time left. DNS lookups can't be bounded on
+  Windows 9x (`gethostbyname` blocks).
+- **Known limit:** times are `long` (32-bit on Win32), so the year 2038
+  problem applies; well beyond the useful life of these machines, but
+  noted.
+

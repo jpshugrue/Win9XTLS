@@ -1,0 +1,5 @@
+ HTTP/1.1 301 Moved
+Location: https://x.org/y
+Content-Length: 0
+Connection: close
+

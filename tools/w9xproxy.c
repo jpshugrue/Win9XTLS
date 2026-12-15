@@ -18,6 +18,10 @@
  *   --no-rewrite   do not rewrite https:// to http:// in pages
  *   --no-fallback  never fall back to plain HTTP when a site has no HTTPS
  *   --ca FILE      trust FILE (PEM/DER) in addition to the built-in roots
+ *                  (a ROOTS.PEM next to W9XPROXY.EXE is always added)
+ *   --auto-clock   if a certificate fails its date check, ask an SNTP server
+ *                  for the time and retry (for PCs with a wrong clock)
+ *   --sntp SERVER  time server for --auto-clock (default pool.ntp.org)
  *   --seed FILE    entropy seed file (default W9XTLS.RND)
  *   --user-agent S send S as the User-Agent instead of the browser's own
  *                  (some sites block 1990s browser identifiers)
@@ -68,7 +72,8 @@ static struct {
     unsigned long  bind_addr;
     const char    *bind_str;
     unsigned short https_port, http_port;
-    int            quiet, rewrite, fallback, upgrade_localhost;
+    int            quiet, rewrite, fallback, upgrade_localhost, auto_clock;
+    const char    *sntp;
     const char    *seed;
     const char    *user_agent;
     const char    *ca[MAX_CA];
@@ -725,8 +730,22 @@ static void send_status(client_out *co)
             pool_count(), POOL_SIZE, g_errors);
     co_str(co, buf);
     sprintf(buf, "<TR><TD>Rewrite https links</TD><TD>%s</TD></TR>\n"
-                 "<TR><TD>Plain-HTTP fallback</TD><TD>%s</TD></TR>\n",
-            cfg.rewrite ? "on" : "off", cfg.fallback ? "on" : "off");
+                 "<TR><TD>Plain-HTTP fallback</TD><TD>%s</TD></TR>\n"
+                 "<TR><TD>Clock for certificates</TD><TD>%s",
+            cfg.rewrite ? "on" : "off", cfg.fallback ? "on" : "off",
+            !cfg.auto_clock ? "this PC's clock" :
+            w9xtls_clock_offset() ? "internet time (SNTP)" :
+            "this PC's clock, internet time if needed");
+    co_str(co, buf);
+    if (w9xtls_clock_offset() != 0) {
+        long off = w9xtls_clock_offset(), mag = off < 0 ? -off : off;
+        const char *dir = off > 0 ? "slow" : "fast";
+        if (mag >= 86400L)     sprintf(buf, "; this PC's clock is %ld days %s", mag / 86400L, dir);
+        else if (mag >= 3600L) sprintf(buf, "; this PC's clock is %ld hours %s", mag / 3600L, dir);
+        else                   sprintf(buf, "; this PC's clock is %ld minutes %s", mag / 60L, dir);
+        co_str(co, buf);
+    }
+    sprintf(buf, "</TD></TR>\n");
     co_str(co, buf);
     sprintf(buf, "</TABLE>\n<H3>Setup</H3><P>In Internet Explorer: <B>Tools &gt; "
                  "Internet Options &gt; Connections &gt; LAN Settings</B>, tick "
@@ -779,10 +798,14 @@ static void error_for_connect(client_out *co, const request *rq, int err,
         sprintf(msg, "The secure connection to <B>%.200s</B> could not be "
                 "verified, so the page was not loaded. W9XPROXY never falls "
                 "back to an unencrypted connection when a certificate is bad.%s",
-                rq->host, err == W9XTLS_ERR_CLOCK ?
+                rq->host, err != W9XTLS_ERR_CLOCK ? "" : cfg.auto_clock ?
+                " The certificate is outside its validity dates, and an "
+                "internet time check did not explain it: the site's "
+                "certificate has probably expired." :
                 " The certificate is outside its validity dates: usually the "
                 "site's certificate has expired, but check that this "
-                "computer's date and time are correct." : "");
+                "computer's date and time are correct (or start W9XPROXY "
+                "with --auto-clock to use internet time).");
         send_page(co, 502, "Bad Gateway", "Certificate problem", msg,
                   detail, rq->url);
         break;
@@ -985,7 +1008,8 @@ static void usage(void)
     fprintf(stderr,
         "W9XPROXY %s - modern HTTPS for old programs (Win9XTLS %s, wolfSSL %s)\n"
         "usage: W9XPROXY [-p PORT] [-b ADDR] [-q] [--no-rewrite] [--no-fallback]\n"
-        "                [--ca FILE] [--seed FILE] [--user-agent STRING]\n",
+        "                [--ca FILE] [--seed FILE] [--user-agent STRING]\n"
+        "                [--auto-clock] [--sntp SERVER]\n",
         PROXY_VERSION, w9xtls_version(), w9xtls_wolfssl_version());
 }
 
@@ -1016,6 +1040,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--http-port") && i + 1 < argc)
             cfg.http_port = (unsigned short)atoi(argv[++i]);
         else if (!strcmp(a, "--upgrade-localhost")) cfg.upgrade_localhost = 1;
+        else if (!strcmp(a, "--auto-clock")) cfg.auto_clock = 1;
+        else if (!strcmp(a, "--sntp") && i + 1 < argc) cfg.sntp = argv[++i];
         else if (!strcmp(a, "--user-agent") && i + 1 < argc) cfg.user_agent = argv[++i];
         else if (!strcmp(a, "--ca") && i + 1 < argc && cfg.n_ca < MAX_CA)
             cfg.ca[cfg.n_ca++] = argv[++i];
@@ -1042,6 +1068,15 @@ int main(int argc, char **argv)
             return 2;
         }
     }
+    {
+        int r = w9xtls_ctx_add_local_cas(g_ctx);
+        if (r < 0) {
+            fprintf(stderr, "ROOTS.PEM: %s\n", w9xtls_last_error_detail());
+            return 2;
+        }
+        if (r > 0) printf("Trusting %d extra root(s) from ROOTS.PEM.\n", r);
+    }
+    if (cfg.auto_clock) w9xtls_set_clock_mode(W9XTLS_CLOCK_AUTO, cfg.sntp);
 
     if (!strcmp(cfg.bind_str, "0.0.0.0")) cfg.bind_addr = 0;
     else if (w9xp_resolve4(cfg.bind_str, &cfg.bind_addr) != W9XP_OK) {

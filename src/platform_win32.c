@@ -563,3 +563,18 @@ unsigned w9xp_entropy_jitter(unsigned samples)
     (void)sink;
     return credited;
 }
+
+int w9xp_exe_dir(char *buf, unsigned cap)
+{
+    char path[MAX_PATH];
+    DWORD n = GetModuleFileNameA(NULL, path, sizeof(path));
+    char *slash;
+    if (n == 0 || n >= sizeof(path)) return -1;
+    path[n] = '\0';
+    slash = strrchr(path, '\\');
+    if (slash == NULL) return -1;
+    slash[1] = '\0';
+    if (strlen(path) + 1 > cap) return -1;
+    strcpy(buf, path);
+    return 0;
+}

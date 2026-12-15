@@ -23,6 +23,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -247,9 +248,19 @@ unsigned long w9xp_ticks_ms(void)
     return (unsigned long)tv.tv_sec * 1000UL + (unsigned long)(tv.tv_usec / 1000);
 }
 
+/* Test hook, macOS/Linux builds only (the Windows platform layer has no
+ * such thing): W9XTLS_TEST_CLOCK_SKEW=<seconds> pretends the system clock
+ * is off by that much, to exercise the clock fallback. */
 long w9xp_unix_time(void)
 {
-    return (long)time(NULL);
+    static int checked;
+    static long skew;
+    if (!checked) {
+        const char *e = getenv("W9XTLS_TEST_CLOCK_SKEW");
+        skew = e ? atol(e) : 0;
+        checked = 1;
+    }
+    return (long)time(NULL) + skew;
 }
 
 unsigned int LowResTimer(void)
@@ -327,3 +338,29 @@ unsigned w9xp_entropy_jitter(unsigned samples)
 }
 
 #endif /* !_WIN32 */
+
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+
+int w9xp_exe_dir(char *buf, unsigned cap)
+{
+    char path[4096];
+    char *slash;
+#if defined(__APPLE__)
+    uint32_t size = sizeof(path);
+    if (_NSGetExecutablePath(path, &size) != 0) return -1;
+#elif defined(__linux__)
+    ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 1);
+    if (n <= 0) return -1;
+    path[n] = '\0';
+#else
+    return -1;
+#endif
+    slash = strrchr(path, '/');
+    if (slash == NULL) return -1;
+    slash[1] = '\0';
+    if (strlen(path) + 1 > cap) return -1;
+    strcpy(buf, path);
+    return 0;
+}

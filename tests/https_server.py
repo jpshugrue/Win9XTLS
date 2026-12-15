@@ -14,6 +14,7 @@
   /redir-proto 302 to //localhost:PORT/hello
   /redir-http  302 to http://localhost:PORT/hello (must be refused)
   /redir-loop  302 to itself          /redir-chain  301 to /redir-rel
+  /slow        100 bytes, one every 200 ms
   /cookie      Set-Cookie with Secure, plus HSTS and Alt-Svc headers
   /echo        echoes method, selected request headers and body as text
   /closeafter  keep-alive response, then the server closes the socket
@@ -26,6 +27,7 @@ import hashlib
 import http.server
 import ssl
 import sys
+import time
 
 BIG = bytes((i * 7 + (i >> 8)) & 0xFF for i in range(1 << 20))
 PAGE = (b'<HTML><BODY><A HREF="https://localhost/hello">hello</A> '
@@ -100,6 +102,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             if not head:
                 self.wfile.write(b"redirect\n")
+        elif p == "/slow":
+            # Drips one byte every 200 ms for 20 s: only an overall deadline
+            # stops this (each read succeeds well within any timeout).
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            try:
+                for _ in range(100):
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    time.sleep(0.2)
+            except OSError:
+                pass
         elif p == "/cookie":
             self._send(b"cookie set\n", head=head, ctype="text/plain", extra=[
                 ("Set-Cookie", "sid=abc123; Path=/; Secure; HttpOnly"),

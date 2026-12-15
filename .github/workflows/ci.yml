@@ -1,6 +1,7 @@
 # Win9XTLS continuous integration.
 #  native:  unit, end-to-end TLS, proxy and C89 tests on Linux; unit tests
 #           and a build on macOS.
+#  fuzz:    the HTTP, PEM, SNTP and URL parsers under libFuzzer + ASan/UBSan.
 #  watcom:  Open Watcom cross-build of W9XGET, W9XPROXY and W9XTLS.DLL,
 #           with the Windows 9x import check and the DLL export check.
 #  release: on a v* tag, attach the binaries, checksums and a complete
@@ -42,6 +43,25 @@ jobs:
       - name: C89 check
         if: runner.os == 'Linux'
         run: make c89check
+
+  fuzz:
+    name: Fuzz the parsers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4     # the fuzzed code doesn't need wolfSSL
+      - name: Install clang and libFuzzer
+        run: sudo apt-get update && sudo apt-get install -y clang-18 libclang-rt-18-dev
+      - name: Sanitizer smoke test (seed corpus + random mutations)
+        run: make fuzz-smoke FUZZ_ITERS=200000
+      - name: libFuzzer, 60 s per target (HTTP, PEM, SNTP, URL)
+        run: make fuzz FUZZ_CC=clang-18 FUZZ_TIME=60
+      - name: Keep crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: build/fuzz/crash_*
+          if-no-files-found: ignore
 
   watcom:
     name: Open Watcom build for Windows 9x
@@ -88,7 +108,7 @@ jobs:
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [native, watcom]
+    needs: [native, fuzz, watcom]
     runs-on: ubuntu-latest
     permissions:
       contents: write
