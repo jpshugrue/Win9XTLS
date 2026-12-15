@@ -3,7 +3,9 @@
 All notable changes to Win9XTLS. Versions follow [semantic versioning](https://semver.org/);
 `W9XTLS_ABI_VERSION` tracks the binary interface of `W9XTLS.DLL` separately.
 
-## Unreleased (0.5.0)
+## 0.5.0 - 2026-12-15
+
+First public release.
 
 ### Added
 - Connection reuse (HTTP keep-alive) in the fetch API: after a fetch the
@@ -20,7 +22,7 @@ All notable changes to Win9XTLS. Versions follow [semantic versioning](https://s
 
 ## 0.4.0 - 2026-12-14
 
-First public release.
+Not released separately (folded into 0.5.0).
 
 ### Added
 - Clock fallback for PCs with a wrong date: `w9xtls_set_clock_mode()`

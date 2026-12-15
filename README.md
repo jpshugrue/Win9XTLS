@@ -43,7 +43,7 @@ speed and for the RDTSC timer used in entropy gathering.
 
 ## Status
 
-Version 0.4.0. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
+Version 0.5.0. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
 every on-target test passes on all three.
 
 | What | State |
