@@ -106,6 +106,14 @@ straight from the CD image. Use the `COPY` command rather than selecting
 files in Explorer: Explorer hides `.DLL` files by default, so `W9XTLS.DLL`
 gets left behind.
 
+Files copied from a CD stay read-only, so when updating to a newer build,
+clear that first or `COPY` says "Access denied":
+
+```
+ATTRIB -R C:\W9XTLS\*.*
+COPY /Y D:\*.* C:\W9XTLS
+```
+
 ### Wrong-clock test (optional, manual)
 
 To see the clock fallback work: set the VM's date back, e.g. to 2015, in
