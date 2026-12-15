@@ -201,8 +201,8 @@ test unit: $(UNIT_BIN)
 
 $(UNIT_BIN): $(UNIT_SRC) tests/sntp_probe.c $(wildcard include/*.h src/*.h)
 	@mkdir -p build/posix
-	cc -O1 -g -Wall -Wextra -Isrc -Iinclude -o $@ $(UNIT_SRC)
-	cc -O1 -g -Wall -Wextra -Isrc -Iinclude -o build/posix/sntp_probe \
+	$(CC) -O1 -g -Wall -Wextra -Isrc -Iinclude -o $@ $(UNIT_SRC)
+	$(CC) -O1 -g -Wall -Wextra -Isrc -Iinclude -o build/posix/sntp_probe \
 	   tests/sntp_probe.c src/w9x_sntp.c src/platform_posix.c \
 	   src/w9x_entropy.c src/w9x_sha256.c
 
@@ -244,9 +244,9 @@ fuzz:
 
 tls-test:
 	$(MAKE) TARGET=posix all
-	cc -O1 -g -Wall -Wextra -Iinclude -o build/posix/fetch_test tests/fetch_test.c \
+	$(CC) -O1 -g -Wall -Wextra -Iinclude -o build/posix/fetch_test tests/fetch_test.c \
 	   build/posix/libw9xtls.a
-	cc -O1 -g -Wall -Wextra -Iinclude -o build/posix/clock_test tests/clock_test.c \
+	$(CC) -O1 -g -Wall -Wextra -Iinclude -o build/posix/clock_test tests/clock_test.c \
 	   build/posix/libw9xtls.a
 	sh tests/tls_local.sh build/posix/w9xget
 

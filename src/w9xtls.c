@@ -164,12 +164,14 @@ static int clock_sync(const char *server, long *offset_s)
     r = w9xsntp_query(server, port, 5000, &srv, &off);
     if (r != W9XSNTP_OK) {
         set_detail("SNTP clock check failed", w9xsntp_strerror(r));
-        return W9XTLS_ERR_CLOCK;
+        return W9XTLS_ERR_TIME;
     }
-    if (srv < floor_t || srv > floor_t + 40L * 366 * 86400) {
+    /* Careful: long is 32 bits on Win32, so compare the difference (which
+     * fits) rather than computing floor + 40 years (which overflows). */
+    if (srv < floor_t || (unsigned long)(srv - floor_t) > 40UL * 366UL * 86400UL) {
         set_detail("SNTP time refused: earlier than this library's build date, "
                    "or absurdly far ahead", NULL);
-        return W9XTLS_ERR_CLOCK;
+        return W9XTLS_ERR_TIME;
     }
     g_clock_offset = off;
     if (offset_s) *offset_s = off;
@@ -293,6 +295,7 @@ const char *W9XTLS_CALL w9xtls_strerror(int err)
     case W9XTLS_ERR_REDIRECT:   return "too many redirects, or redirect away from https";
     case W9XTLS_ERR_BUFFER:     return "response larger than the buffer";
     case W9XTLS_ERR_FILE:       return "could not write the output file";
+    case W9XTLS_ERR_TIME:       return "could not get a usable time from the time server";
     default:                    return "unknown error";
     }
 }

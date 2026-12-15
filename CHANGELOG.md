@@ -22,12 +22,17 @@ First public release.
 - W9XDLLT checks the new functions on Windows 9x.
 
 ### Fixed
+- The SNTP sanity check overflowed on Win32 (32-bit `long`) and refused
+  every real time; found on Windows 95. CI now also runs the native tests
+  as 32-bit code.
 - Root certificates are loaded without checking their own dates. Before, a
   PC whose clock had reset (e.g. to 1980) silently loaded no roots, and
   every site failed as "not trusted" instead of pointing at the clock.
 
 ### Changed
 - `W9XTLS_ABI_VERSION` stays 1: the new functions are additions.
+- New error code `W9XTLS_ERR_TIME` (-19): the time server gave no usable
+  answer (returned by `w9xtls_sync_clock()`).
 - `w9xsntp_parse_reply()` split out of the SNTP query (internal).
 
 ## 0.3.1 - 2026-12-14

@@ -37,6 +37,7 @@ Public Const W9XTLS_ERR_HTTP As Long = -15
 Public Const W9XTLS_ERR_REDIRECT As Long = -16
 Public Const W9XTLS_ERR_BUFFER As Long = -17
 Public Const W9XTLS_ERR_FILE As Long = -18
+Public Const W9XTLS_ERR_TIME As Long = -19
 
 ' Protocol versions
 Public Const W9XTLS_TLS_ANY As Long = 0

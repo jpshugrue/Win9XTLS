@@ -69,7 +69,7 @@ int main(int argc, char **argv)
     ok(rc == W9XTLS_OK, "explicit sync: fetch succeeds", rc);
 
     rc = w9xtls_sync_clock(ancient, &off);
-    ok(rc == W9XTLS_ERR_CLOCK && labs(w9xtls_clock_offset() + skew) < 10,
+    ok(rc == W9XTLS_ERR_TIME && labs(w9xtls_clock_offset() + skew) < 10,
        "a refused SNTP answer keeps the previous correction", rc);
 
     rc = w9xtls_set_clock_mode(7, NULL);

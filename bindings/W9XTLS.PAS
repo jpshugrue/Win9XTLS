@@ -46,6 +46,7 @@ const
   W9XTLS_ERR_REDIRECT  = -16;
   W9XTLS_ERR_BUFFER    = -17;
   W9XTLS_ERR_FILE      = -18;
+  W9XTLS_ERR_TIME      = -19;
 
   W9XTLS_TLS_ANY = 0;
   W9XTLS_TLS12   = 12;

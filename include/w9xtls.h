@@ -75,6 +75,7 @@ extern "C" {
 #define W9XTLS_ERR_BUFFER     (-17)  /* body larger than the buffer given;
                                         *body_len holds its full size      */
 #define W9XTLS_ERR_FILE       (-18)  /* output file could not be written    */
+#define W9XTLS_ERR_TIME       (-19)  /* no usable time from the SNTP server */
 
 /* ---- Protocol versions ------------------------------------------------- */
 #define W9XTLS_TLS_ANY   0           /* negotiate: TLS 1.3, else TLS 1.2    */
@@ -246,7 +247,8 @@ W9XTLS_API int  W9XTLS_CALL w9xtls_set_clock_mode(int mode, const char *sntp_ser
 
 /* Ask an SNTP server now and use its time for certificate checks from then
  * on. *offset_s (may be NULL) gets how far the PC clock is off: positive
- * means it is slow. Returns W9XTLS_OK or W9XTLS_ERR_CLOCK. */
+ * means it is slow. Returns W9XTLS_OK or W9XTLS_ERR_TIME (no answer, or an
+ * answer that was refused; see w9xtls_last_error_detail()). */
 W9XTLS_API int  W9XTLS_CALL w9xtls_sync_clock(const char *sntp_server, long *offset_s);
 
 /* Seconds currently added to the PC clock for certificate checks (0 if

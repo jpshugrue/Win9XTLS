@@ -1,6 +1,8 @@
 # Win9XTLS continuous integration.
 #  native:  unit, end-to-end TLS, proxy and C89 tests on Linux; unit tests
 #           and a build on macOS.
+#  native32: the same tests built as 32-bit code, where long is 32 bits as
+#           on Win32 (catches overflows the 64-bit build hides).
 #  fuzz:    the HTTP, PEM, SNTP and URL parsers under libFuzzer + ASan/UBSan.
 #  watcom:  Open Watcom cross-build of W9XGET, W9XPROXY and W9XTLS.DLL,
 #           with the Windows 9x import check and the DLL export check.
@@ -43,6 +45,22 @@ jobs:
       - name: C89 check
         if: runner.os == 'Linux'
         run: make c89check
+
+  native32:
+    name: Native tests, 32-bit (long is 32 bits, as on Win32)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install 32-bit toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      - name: Unit tests (32-bit)
+        run: make test CC="gcc -m32"
+      - name: End-to-end TLS tests (32-bit)
+        run: make tls-test CC="gcc -m32"
+      - name: W9XPROXY tests (32-bit)
+        run: make proxy-test CC="gcc -m32"
 
   fuzz:
     name: Fuzz the parsers
@@ -108,7 +126,7 @@ jobs:
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [native, fuzz, watcom]
+    needs: [native, native32, fuzz, watcom]
     runs-on: ubuntu-latest
     permissions:
       contents: write
