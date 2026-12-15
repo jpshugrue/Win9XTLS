@@ -83,6 +83,9 @@
 - [ ] gzip decoding (zlib) for the fetch API
 - [x] Clock fallback: use SNTP time for certificate checks when the PC's
       clock is wrong (flat CMOS batteries are common on old hardware)
+      Confirmed on Windows 95 (P166): with the date set to 2015, `W9XGET
+      --auto-clock` corrected by +347,155,221 s (~11 years) and fetched
+      Wikipedia; `W9XDLLT` 21/21 (deadline, ROOTS.PEM, SNTP sync)
 - [x] Overall deadline for a fetch, not just a per-read timeout
 - [x] Fuzz the HTTP, PEM, SNTP and URL parsers in CI
 - [ ] Optional upstream HTTP proxy support (CONNECT) for networks that need it

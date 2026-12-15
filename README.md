@@ -53,7 +53,7 @@ every on-target test passes on all three.
 | End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API and clock fallback) | 67/67 passing |
 | W9XPROXY end-to-end tests (native) | 45/45 passing |
 | Fuzzing: HTTP, PEM, SNTP and URL parsers (libFuzzer in CI, ASan/UBSan) | no findings (10 million mutations each locally) |
-| `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95, 98 SE and ME |
+| `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95, 98 SE and ME (0.3); 21/21 on Windows 95 (0.4) |
 | Open Watcom v2 cross-build → `W9XGET.EXE`, `W9XPROXY.EXE`, `W9XTLS.DLL` (~800 KB each) | builds (also in CI) |
 | Import check: only KERNEL32/USER32/WS2_32 functions present on Windows 95 | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections, DLL) | **11/11 passing** (~0.5 s full handshakes, ~0.1 s resumed, 530–609 bits entropy) |
