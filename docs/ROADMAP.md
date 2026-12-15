@@ -77,7 +77,7 @@
 - [ ] Optional HTML simplification for modern pages (strip scripts, etc.)
 
 ## 0.4: nicer for applications
-- [ ] Connection reuse (HTTP keep-alive) helper
+- [x] Connection reuse (HTTP keep-alive) in the fetch API
 - [x] One-call fetch (`w9xtls_fetch_mem` / `w9xtls_fetch_file`) with safe
       redirect following (https only, at most 5)
 - [ ] gzip decoding (zlib) for the fetch API

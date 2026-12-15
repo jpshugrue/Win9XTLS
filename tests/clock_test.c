@@ -40,6 +40,7 @@ int main(int argc, char **argv)
     opt.no_resumption = 1;          /* every fetch checks the certificate */
     ctx = w9xtls_ctx_new(&opt);
     if (ctx == NULL || w9xtls_ctx_add_ca_file(ctx, argv[1]) < 1) return 2;
+    w9xtls_ctx_set_keepalive(ctx, 0);   /* likewise: no reused connections */
 
     rc = w9xtls_fetch_mem(ctx, url, NULL, buf, sizeof(buf), &len, &st);
     ok(rc == W9XTLS_ERR_CLOCK, "wrong PC clock: certificate date error by default", rc);

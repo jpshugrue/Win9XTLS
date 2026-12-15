@@ -137,6 +137,38 @@ int main(int argc, char **argv)
         if (f) fclose(f);
     }
 
+    /* Keep-alive: repeat fetches to the same host share one connection. */
+    {
+        long before, after;
+        rc = mem("/conns", buf, sizeof(buf), &len, &st);
+        before = atol(buf);
+        mem("/hello", buf, sizeof(buf), &len, &st);
+        mem("/chunked", buf, sizeof(buf), &len, &st);
+        mem("/redir-chain", buf, sizeof(buf), &len, &st);
+        rc = mem("/conns", buf, sizeof(buf), &len, &st);
+        after = atol(buf);
+        ok(rc == W9XTLS_OK && after == before,
+           "keep-alive: 4 fetches (one with 2 redirects) reuse one connection", rc);
+
+        /* The server closes the idle connection: the next fetch notices and
+         * makes a new one without failing. */
+        mem("/bye", buf, sizeof(buf), &len, &st);
+        rc = mem("/hello", buf, sizeof(buf), &len, &st);
+        ok(rc == W9XTLS_OK && st == 200 && strcmp(buf, hello) == 0,
+           "keep-alive: a connection the server closed is replaced", rc);
+
+        w9xtls_ctx_set_keepalive(ctx, 0);
+        rc = mem("/conns", buf, sizeof(buf), &len, &st);
+        before = atol(buf);
+        mem("/hello", buf, sizeof(buf), &len, &st);
+        mem("/hello", buf, sizeof(buf), &len, &st);
+        rc = mem("/conns", buf, sizeof(buf), &len, &st);
+        after = atol(buf);
+        ok(rc == W9XTLS_OK && after == before + 3,
+           "keep-alive off: one connection per fetch", rc);
+        w9xtls_ctx_set_keepalive(ctx, W9XTLS_POOL_SLOTS);
+    }
+
     /* Overall deadline: /slow sends one byte every 200 ms, so every read
      * succeeds and only the deadline can stop it. */
     {

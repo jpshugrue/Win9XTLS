@@ -165,11 +165,12 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
     }
     strcpy(url, url_in);
     strcpy(extra, extra_in ? extra_in : "");
-    strcat(extra, "Connection: close\r\n");
+    if (!w9xtls__pool_enabled(ctx))
+        strcat(extra, "Connection: close\r\n");   /* HTTP/1.1 default: keep */
 
     for (hops = 0; hops <= MAX_REDIRECTS; hops++) {
         w9xtls_conn *conn;
-        int err = 0, r;
+        int err = 0, r, reused;
 
         if (w9xhttp_parse_url(url, scheme, sizeof(scheme), host, HOST_CAP,
                               &port, path, PATH_CAP) != 0 ||
@@ -178,9 +179,6 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
             rc = hops ? W9XTLS_ERR_REDIRECT : W9XTLS_ERR_URL;
             goto out;
         }
-        conn = w9xtls__connect_until(ctx, host, port, deadline, &err);
-        if (conn == NULL) { rc = err; goto out; }
-
         if (port == 443) strcpy(hostport, host);
         else sprintf(hostport, "%s:%u", host, (unsigned)port);
         memset(&q, 0, sizeof(q));
@@ -189,18 +187,42 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
         q.path = path;
         q.extra_headers = extra;
         q.body_len = -1;
-        io.read = tls_read; io.write = tls_write; io.ctx = conn;
-        memset(&resp, 0, sizeof(resp));
-        k->discard = 0;
-        k->err = 0;
-        r = w9xhttp_request_ex(&io, &q, &resp, on_header, on_body, k);
+
+        /* An idle connection from an earlier fetch, if there is one. */
+        conn = w9xtls__pool_take(ctx, host, port);
+        reused = conn != NULL;
+        if (reused) w9xtls__conn_set_deadline(conn, deadline);
+        for (;;) {
+            if (conn == NULL) {
+                conn = w9xtls__connect_until(ctx, host, port, deadline, &err);
+                if (conn == NULL) { rc = err; goto out; }
+            }
+            io.read = tls_read; io.write = tls_write; io.ctx = conn;
+            memset(&resp, 0, sizeof(resp));
+            k->discard = 0;
+            k->err = 0;
+            r = w9xhttp_request_ex(&io, &q, &resp, on_header, on_body, k);
+            if (reused && r != W9XHTTP_OK && resp.status == 0 && !k->err &&
+                !w9xtls__conn_deadline_hit(conn)) {
+                /* The server closed the idle connection just as we used it
+                 * (nothing was received, so repeating the GET is safe). */
+                w9xtls_close(conn);
+                conn = NULL;
+                reused = 0;
+                continue;
+            }
+            break;
+        }
         if (r == W9XHTTP_ERR_IO && w9xtls__conn_deadline_hit(conn)) {
             w9xtls_close(conn);
             w9xtls__set_detail("the overall time limit (deadline) ran out", NULL);
             rc = W9XTLS_ERR_TIMEOUT;
             goto out;
         }
-        w9xtls_close(conn);
+        /* Keep the connection only after a complete response that leaves
+         * it usable (not after an abort mid-body). */
+        if (r == W9XHTTP_OK && resp.keep_alive) w9xtls__pool_put(ctx, conn);
+        else w9xtls_close(conn);
         if (http_status) *http_status = resp.status;
 
         if (r != W9XHTTP_OK) {

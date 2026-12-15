@@ -189,10 +189,11 @@ W9XTLS_API int W9XTLS_CALL w9xtls_conn_resumed(w9xtls_conn *c);
 
 /* ---- One-call HTTPS fetch ---------------------------------------------- */
 
-/* GET an https:// URL. Each call makes one connection with
- * "Connection: close"; session resumption keeps repeat calls to the same
- * host fast. Redirects (301/302/303/307/308) are followed up to 5 times,
- * but only to other https:// URLs. extra_headers may be NULL or lines like
+/* GET an https:// URL. Connections are reused between calls to the same
+ * host when the server allows it (see w9xtls_ctx_set_keepalive), and new
+ * connections resume the TLS session, so repeat calls are fast. Redirects
+ * (301/302/303/307/308) are followed up to 5 times, but only to other
+ * https:// URLs. extra_headers may be NULL or lines like
  * "User-Agent: MyApp/1.0 (me@example.com)\r\n" (sites such as Wikipedia
  * ask for a descriptive User-Agent).
  *
@@ -223,6 +224,16 @@ W9XTLS_API int W9XTLS_CALL w9xtls_fetch_file(w9xtls_ctx *ctx, const char *url,
  * applies. Name lookups (DNS) can't be interrupted on Windows 9x and may
  * add to it. */
 W9XTLS_API void W9XTLS_CALL w9xtls_ctx_set_deadline(w9xtls_ctx *ctx, unsigned long total_ms);
+
+/* Connection reuse (HTTP keep-alive) for the fetch API. After a fetch, the
+ * connection stays open if the server allows it, and the next fetch to the
+ * same host and port reuses it: no handshake at all. Up to
+ * W9XTLS_POOL_SLOTS idle connections are kept per context, each for at
+ * most 30 seconds; w9xtls_ctx_free() closes them. On by default (4).
+ * max_idle 0 turns it off and closes idle connections now, so every fetch
+ * makes its own connection with "Connection: close". */
+#define W9XTLS_POOL_SLOTS 4
+W9XTLS_API void W9XTLS_CALL w9xtls_ctx_set_keepalive(w9xtls_ctx *ctx, int max_idle);
 
 /* ---- Clock ------------------------------------------------------------- */
 

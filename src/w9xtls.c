@@ -68,6 +68,12 @@ struct w9xtls_ctx {
     char             alpn[64];
     unsigned long    deadline_ms;   /* fetch deadline; 0 = none            */
     struct sess_slot slots[W9XTLS_SESSION_SLOTS];
+    /* Idle connections kept open by the fetch API (HTTP keep-alive). */
+    struct {
+        struct w9xtls_conn *conn;
+        unsigned long       since;  /* w9xp_ticks_ms() when parked         */
+    } pool[W9XTLS_POOL_SLOTS];
+    int              pool_max;      /* 0 = keep-alive off                  */
 };
 
 struct w9xtls_conn {
@@ -479,6 +485,7 @@ w9xtls_ctx *W9XTLS_CALL w9xtls_ctx_new(const w9xtls_options *opt)
     ctx = (w9xtls_ctx *)calloc(1, sizeof(*ctx));
     if (ctx == NULL) return NULL;
     if (opt) ctx->opt = *opt; else w9xtls_options_default(&ctx->opt);
+    ctx->pool_max = W9XTLS_POOL_SLOTS;      /* keep-alive on by default */
     if (ctx->opt.timeout_ms == 0) ctx->opt.timeout_ms = DEFAULT_TIMEOUT_MS;
     if (ctx->opt.min_version == 0) ctx->opt.min_version = W9XTLS_TLS12;
     minv = ctx->opt.min_version;
@@ -728,9 +735,85 @@ static void sess_maybe_store(w9xtls_conn *c)
     sess_store(c);
 }
 
+/* ---------------------------------------------------------------------- */
+/* Idle connection pool (fetch API keep-alive)                            */
+/* ---------------------------------------------------------------------- */
+
+#define POOL_IDLE_MS 30000UL    /* most servers close idle connections
+                                   after 5-60 s; don't trust older ones   */
+
+static void pool_drop(w9xtls_ctx *ctx, int i)
+{
+    w9xtls_conn *c = ctx->pool[i].conn;
+    ctx->pool[i].conn = NULL;
+    if (c) w9xtls_close(c);
+}
+
+void W9XTLS_CALL w9xtls_ctx_set_keepalive(w9xtls_ctx *ctx, int max_idle)
+{
+    int i;
+    if (ctx == NULL) return;
+    if (max_idle < 0) max_idle = 0;
+    if (max_idle > W9XTLS_POOL_SLOTS) max_idle = W9XTLS_POOL_SLOTS;
+    ctx->pool_max = max_idle;
+    for (i = max_idle; i < W9XTLS_POOL_SLOTS; i++) pool_drop(ctx, i);
+}
+
+int w9xtls__pool_enabled(w9xtls_ctx *ctx)
+{
+    return ctx != NULL && ctx->pool_max > 0;
+}
+
+/* An idle, still-open connection to host:port, or NULL. The caller owns
+ * it until it is returned with w9xtls__pool_put() or closed. */
+w9xtls_conn *w9xtls__pool_take(w9xtls_ctx *ctx, const char *host,
+                               unsigned short port)
+{
+    unsigned long now = w9xp_ticks_ms();
+    int i;
+    if (!w9xtls__pool_enabled(ctx)) return NULL;
+    for (i = 0; i < ctx->pool_max; i++) {
+        w9xtls_conn *c = ctx->pool[i].conn;
+        if (c == NULL) continue;
+        if (now - ctx->pool[i].since > POOL_IDLE_MS || !w9xtls_conn_alive(c)) {
+            pool_drop(ctx, i);          /* too old, or closed by the server */
+            continue;
+        }
+        if (c->port == port && host_eq(c->host, host)) {
+            ctx->pool[i].conn = NULL;
+            return c;
+        }
+    }
+    return NULL;
+}
+
+/* Park a connection for reuse (closing the oldest if the pool is full), or
+ * close it if keep-alive is off. */
+void w9xtls__pool_put(w9xtls_ctx *ctx, w9xtls_conn *c)
+{
+    int i, slot = -1;
+    unsigned long now = w9xp_ticks_ms(), oldest = 0;
+    if (c == NULL) return;
+    if (!w9xtls__pool_enabled(ctx)) { w9xtls_close(c); return; }
+    c->deadline = 0;
+    for (i = 0; i < ctx->pool_max && slot < 0; i++)
+        if (ctx->pool[i].conn == NULL) slot = i;
+    if (slot < 0) {
+        for (i = 0; i < ctx->pool_max; i++) {
+            unsigned long age = now - ctx->pool[i].since;
+            if (slot < 0 || age > oldest) { slot = i; oldest = age; }
+        }
+        pool_drop(ctx, slot);
+    }
+    ctx->pool[slot].conn = c;
+    ctx->pool[slot].since = now;
+}
+
 void W9XTLS_CALL w9xtls_ctx_free(w9xtls_ctx *ctx)
 {
+    int i;
     if (ctx == NULL) return;
+    for (i = 0; i < W9XTLS_POOL_SLOTS; i++) pool_drop(ctx, i);
     w9xtls_ctx_forget_sessions(ctx);
     if (ctx->wctx) wolfSSL_CTX_free(ctx->wctx);
     free(ctx);

@@ -38,7 +38,8 @@ static const char *const exports[] = {
     "w9xtls_fetch_file", "w9xtls_strerror", "w9xtls_last_error_detail",
     "w9xtls_version", "w9xtls_wolfssl_version", "w9xtls_abi_version",
     "w9xtls_ctx_add_local_cas", "w9xtls_ctx_set_deadline",
-    "w9xtls_set_clock_mode", "w9xtls_sync_clock", "w9xtls_clock_offset"
+    "w9xtls_set_clock_mode", "w9xtls_sync_clock", "w9xtls_clock_offset",
+    "w9xtls_ctx_set_keepalive"
 };
 
 typedef const char *(__stdcall *str_fn)(void);
@@ -125,7 +126,7 @@ static void part2(void)
           "https://en.wikipedia.org/api/rest_v1/page/summary/Encarta",
           buf, sizeof(buf), 200);
     ok(strstr(buf, "\"title\"") != NULL, "response looks like JSON with a title");
-    fetch(ctx, "fetch again (should resume: faster)",
+    fetch(ctx, "fetch again (reuses the open connection: fastest)",
           "https://en.wikipedia.org/api/rest_v1/page/summary/Microsoft",
           buf, sizeof(buf), 200);
     fetch(ctx, "redirect wikipedia.org -> www.wikipedia.org",

@@ -3,6 +3,14 @@
 All notable changes to Win9XTLS. Versions follow [semantic versioning](https://semver.org/);
 `W9XTLS_ABI_VERSION` tracks the binary interface of `W9XTLS.DLL` separately.
 
+## Unreleased (0.5.0)
+
+### Added
+- Connection reuse (HTTP keep-alive) in the fetch API: after a fetch the
+  connection stays open if the server allows it, and the next fetch to the
+  same host reuses it with no handshake. Up to 4 idle connections per
+  context, 30 s each; `w9xtls_ctx_set_keepalive()` tunes or disables it.
+
 ## 0.4.0 - 2026-12-14
 
 First public release.

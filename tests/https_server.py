@@ -15,6 +15,8 @@
   /redir-http  302 to http://localhost:PORT/hello (must be refused)
   /redir-loop  302 to itself          /redir-chain  301 to /redir-rel
   /slow        100 bytes, one every 200 ms
+  /conns       number of connections accepted so far
+  /bye         answers, then closes the connection without warning
   /cookie      Set-Cookie with Secure, plus HSTS and Alt-Svc headers
   /echo        echoes method, selected request headers and body as text
   /closeafter  keep-alive response, then the server closes the socket
@@ -38,6 +40,11 @@ PAGE = (b'<HTML><BODY><A HREF="https://localhost/hello">hello</A> '
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    connections = 0                 # TLS connections accepted (for /conns)
+
+    def setup(self):
+        Handler.connections += 1
+        super().setup()
 
     def log_message(self, *args):
         pass
@@ -102,6 +109,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             if not head:
                 self.wfile.write(b"redirect\n")
+        elif p == "/conns":
+            body = b"%d" % Handler.connections
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
+        elif p == "/bye":
+            # Answers, then closes the connection without saying so first.
+            body = b"bye"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+            self.close_connection = True
         elif p == "/slow":
             # Drips one byte every 200 ms for 20 s: only an overall deadline
             # stops this (each read succeeds well within any timeout).

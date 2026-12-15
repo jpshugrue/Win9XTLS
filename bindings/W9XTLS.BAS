@@ -105,6 +105,9 @@ Public Declare Function w9xtls_fetch_mem Lib "W9XTLS.DLL" (ByVal ctx As Long, By
 Public Declare Function w9xtls_fetch_file Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal url As String, ByVal extra_headers As String, ByVal path As String, body_len As Long, http_status As Long) As Long
 ' Overall time limit (ms) for each fetch on this context; 0 = none
 Public Declare Sub w9xtls_ctx_set_deadline Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal total_ms As Long)
+' Reuse connections between fetches (keep-alive): up to 4 idle, 0 = off
+Public Const W9XTLS_POOL_SLOTS As Long = 4
+Public Declare Sub w9xtls_ctx_set_keepalive Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal max_idle As Long)
 
 ' ---- Clock (for PCs with a wrong date) ------------------------------------
 ' sntp_server: "" for pool.ntp.org

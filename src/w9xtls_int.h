@@ -20,6 +20,12 @@ unsigned long w9xtls__ctx_deadline(w9xtls_ctx *ctx);
 void          w9xtls__conn_set_deadline(w9xtls_conn *c, unsigned long deadline);
 int           w9xtls__conn_deadline_hit(w9xtls_conn *c);
 
+/* Idle connection pool for the fetch API (keep-alive). */
+int           w9xtls__pool_enabled(w9xtls_ctx *ctx);
+w9xtls_conn  *w9xtls__pool_take(w9xtls_ctx *ctx, const char *host,
+                                unsigned short port);
+void          w9xtls__pool_put(w9xtls_ctx *ctx, w9xtls_conn *c);
+
 /* Earliest Unix time the SNTP clock fallback accepts (the date the built-in
  * root store was generated). */
 long          w9xtls__clock_floor(void);
