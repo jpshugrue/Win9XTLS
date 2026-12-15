@@ -16,6 +16,8 @@
   /redir-loop  302 to itself          /redir-chain  301 to /redir-rel
   /slow        100 bytes, one every 200 ms
   /conns       number of connections accepted so far
+  /gz          ~38 KB of text, gzip-compressed if the client accepts it
+  /gz-bad      the same with a wrong CRC-32   /gz-big  20 times larger
   /bye         answers, then closes the connection without warning
   /cookie      Set-Cookie with Secure, plus HSTS and Alt-Svc headers
   /echo        echoes method, selected request headers and body as text
@@ -28,6 +30,7 @@ usage: https_server.py CERT KEY PORT     (HTTPS)
 import hashlib
 import http.server
 import ssl
+import gzip
 import sys
 import time
 
@@ -36,6 +39,9 @@ PAGE = (b'<HTML><BODY><A HREF="https://localhost/hello">hello</A> '
         b'<IMG SRC="HTTPS://EXAMPLE.ORG/pic.gif"> '
         b'text with http://already.plain/ and httpx://not-a-link/ '
         b'<SCRIPT>var u="https://cdn.example/x.js";</SCRIPT></BODY></HTML>\n')
+
+
+GZ_TEXT = b"".join(b"Win9XTLS gzip test line %04d\n" % i for i in range(1300))
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -109,6 +115,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             if not head:
                 self.wfile.write(b"redirect\n")
+        elif p in ("/gz", "/gz-bad", "/gz-big"):
+            # gzip only if the client asked for it (as real servers do).
+            plain = GZ_TEXT if p != "/gz-big" else GZ_TEXT * 20
+            accepts = "gzip" in (self.headers.get("Accept-Encoding") or "")
+            body = gzip.compress(plain) if accepts else plain
+            if accepts and p == "/gz-bad":
+                body = body[:-8] + bytes([body[-8] ^ 1]) + body[-7:]   # bad CRC
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            if accepts:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
         elif p == "/conns":
             body = b"%d" % Handler.connections
             self.send_response(200)

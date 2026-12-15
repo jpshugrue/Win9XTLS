@@ -74,6 +74,7 @@ struct w9xtls_ctx {
         unsigned long       since;  /* w9xp_ticks_ms() when parked         */
     } pool[W9XTLS_POOL_SLOTS];
     int              pool_max;      /* 0 = keep-alive off                  */
+    int              no_gzip;       /* fetch API: don't ask for gzip       */
 };
 
 struct w9xtls_conn {
@@ -757,6 +758,16 @@ void W9XTLS_CALL w9xtls_ctx_set_keepalive(w9xtls_ctx *ctx, int max_idle)
     if (max_idle > W9XTLS_POOL_SLOTS) max_idle = W9XTLS_POOL_SLOTS;
     ctx->pool_max = max_idle;
     for (i = max_idle; i < W9XTLS_POOL_SLOTS; i++) pool_drop(ctx, i);
+}
+
+void W9XTLS_CALL w9xtls_ctx_set_gzip(w9xtls_ctx *ctx, int on)
+{
+    if (ctx) ctx->no_gzip = !on;
+}
+
+int w9xtls__ctx_gzip(w9xtls_ctx *ctx)
+{
+    return ctx != NULL && !ctx->no_gzip;
 }
 
 int w9xtls__pool_enabled(w9xtls_ctx *ctx)

@@ -17,7 +17,8 @@ new version, with credit in `CHANGELOG.md` unless you'd rather not be named.
 ## Scope
 
 In scope: anything in this repository, for example certificate or host name
-verification, the entropy pool and seed file, the HTTP parser, the fetch API,
+verification, the entropy pool and seed file, the HTTP parser, the gzip
+decoder, the fetch API,
 W9XPROXY, and the build configuration of wolfSSL (`config/user_settings.h`).
 
 Problems in wolfSSL itself should go to wolfSSL

@@ -21,7 +21,8 @@ OUT         := build/$(TARGET)
 OBJ         := $(OUT)/obj
 
 LIB_SRC := src/w9xtls.c src/w9x_sha256.c src/w9x_entropy.c src/w9x_pem.c \
-           src/w9x_http.c src/w9x_sntp.c src/w9x_fetch.c src/ca_bundle_data.c
+           src/w9x_http.c src/w9x_sntp.c src/w9x_fetch.c src/w9x_gunzip.c \
+           src/w9x_miniz.c src/ca_bundle_data.c
 PORTABLE_SRC := src/w9x_sha256.c src/w9x_entropy.c src/w9x_pem.c \
                 src/w9x_http.c src/w9x_sntp.c src/ca_bundle_data.c
 
@@ -96,7 +97,7 @@ W9XGET      := $(OUT)/w9xget$(EXE)
 PROXY_OBJ   := $(OBJ)/tools/w9xproxy.$(OBJEXT)
 W9XPROXY    := $(OUT)/w9xproxy$(EXE)
 
-.PHONY: fuzz fuzz-smoke
+.PHONY: fuzz fuzz-smoke miniz-check
 .PHONY: all lib tool dll test unit tls-test proxy-test c89check check-imports cas clean \
         wolfssl-check iso
 
@@ -105,10 +106,15 @@ all: wolfssl-check $(W9XGET) $(W9XPROXY) $(LIBFILE)
 lib: wolfssl-check $(LIBFILE)
 tool: wolfssl-check $(W9XGET) $(W9XPROXY)
 
-wolfssl-check:
+wolfssl-check: miniz-check
 	@test -f $(WOLFSSL_DIR)/wolfssl/ssl.h || { \
 	  echo "wolfSSL not found in $(WOLFSSL_DIR)."; \
 	  echo "Run: scripts/fetch_wolfssl.sh"; exit 1; }
+
+miniz-check:
+	@test -f third_party/miniz/miniz.c || { \
+	  echo "miniz not found in third_party/miniz (it is part of this repository;"; \
+	  echo "see third_party/miniz/README.md)."; exit 1; }
 
 # Set V=1 to see full command lines.
 ifeq ($(V),1)
@@ -195,26 +201,31 @@ UNIT_BIN := build/posix/unit_tests
 test unit: $(UNIT_BIN)
 	$(UNIT_BIN)
 	python3 tests/test_sntp.py build/posix/sntp_probe
+	python3 tests/test_gunzip.py build/posix/gunzip_probe
 	python3 tests/test_check_imports.py
 	python3 tests/test_ca_bundle.py
 	python3 tests/test_dll_exports.py
 
-$(UNIT_BIN): $(UNIT_SRC) tests/sntp_probe.c $(wildcard include/*.h src/*.h)
+$(UNIT_BIN): $(UNIT_SRC) tests/sntp_probe.c tests/gunzip_probe.c src/w9x_gunzip.c \
+		src/w9x_miniz.c $(wildcard include/*.h src/*.h) | miniz-check
 	@mkdir -p build/posix
 	$(CC) -O1 -g -Wall -Wextra -Isrc -Iinclude -o $@ $(UNIT_SRC)
 	$(CC) -O1 -g -Wall -Wextra -Isrc -Iinclude -o build/posix/sntp_probe \
 	   tests/sntp_probe.c src/w9x_sntp.c src/platform_posix.c \
 	   src/w9x_entropy.c src/w9x_sha256.c
+	$(CC) -O1 -g -Wall -Wextra -Isrc -o build/posix/gunzip_probe \
+	   tests/gunzip_probe.c src/w9x_gunzip.c src/w9x_miniz.c
 
 # ---- Fuzzing (native) --------------------------------------------------------
 # fuzz-smoke: every target with AddressSanitizer + UBSan, over its seed
 #             corpus plus random mutations (works with gcc or clang).
 # fuzz:       coverage-guided libFuzzer runs (clang), FUZZ_TIME seconds each.
-FUZZ_TARGETS := http pem sntp url
+FUZZ_TARGETS := http pem sntp url gunzip
 FUZZ_SRC_http := src/w9x_http.c
 FUZZ_SRC_pem  := src/w9x_pem.c
 FUZZ_SRC_sntp := src/w9x_sntp.c src/platform_posix.c src/w9x_entropy.c src/w9x_sha256.c
 FUZZ_SRC_url  := src/w9x_http.c
+FUZZ_SRC_gunzip := src/w9x_gunzip.c src/w9x_miniz.c
 FUZZ_FLAGS    := -g -O1 -Isrc -Iinclude -fsanitize=address,undefined -fno-sanitize-recover=all
 FUZZ_ITERS    ?= 20000
 FUZZ_TIME     ?= 60
@@ -224,7 +235,8 @@ fuzz-smoke:
 	@mkdir -p build/fuzz
 	@set -e; for t in $(FUZZ_TARGETS); do \
 	  case $$t in http) src="$(FUZZ_SRC_http)";; pem) src="$(FUZZ_SRC_pem)";; \
-	    sntp) src="$(FUZZ_SRC_sntp)";; url) src="$(FUZZ_SRC_url)";; esac; \
+	    sntp) src="$(FUZZ_SRC_sntp)";; url) src="$(FUZZ_SRC_url)";; \
+	    gunzip) src="$(FUZZ_SRC_gunzip)";; esac; \
 	  $(CC) $(FUZZ_FLAGS) -o build/fuzz/smoke_$$t tests/fuzz/fuzz_$$t.c \
 	    tests/fuzz/standalone.c $$src; \
 	  build/fuzz/smoke_$$t -n $(FUZZ_ITERS) tests/fuzz/corpus/$$t/*; \
@@ -234,7 +246,8 @@ fuzz:
 	@mkdir -p build/fuzz
 	@set -e; for t in $(FUZZ_TARGETS); do \
 	  case $$t in http) src="$(FUZZ_SRC_http)";; pem) src="$(FUZZ_SRC_pem)";; \
-	    sntp) src="$(FUZZ_SRC_sntp)";; url) src="$(FUZZ_SRC_url)";; esac; \
+	    sntp) src="$(FUZZ_SRC_sntp)";; url) src="$(FUZZ_SRC_url)";; \
+	    gunzip) src="$(FUZZ_SRC_gunzip)";; esac; \
 	  $(FUZZ_CC) $(FUZZ_FLAGS) -fsanitize=fuzzer -o build/fuzz/fuzz_$$t \
 	    tests/fuzz/fuzz_$$t.c $$src; \
 	  mkdir -p build/fuzz/corpus_$$t; \
@@ -255,7 +268,7 @@ proxy-test:
 	python3 tests/test_proxy.py build/posix/w9xproxy
 
 c89check:
-	@for f in $(PORTABLE_SRC) src/platform_posix.c src/w9x_fetch.c; do \
+	@for f in $(PORTABLE_SRC) src/platform_posix.c src/w9x_fetch.c src/w9x_gunzip.c; do \
 	  echo "c89: $$f"; \
 	  cc -std=c89 -pedantic -Werror -Wall -Wextra -Wdeclaration-after-statement \
 	     -Isrc -Iinclude -c -o /dev/null $$f || exit 1; \

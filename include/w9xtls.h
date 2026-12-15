@@ -205,8 +205,8 @@ W9XTLS_API int W9XTLS_CALL w9xtls_conn_resumed(w9xtls_conn *c);
 /* Into memory. On success *body_len is the body size; if it is smaller
  * than bufsize the body is also NUL-terminated. If the body does not fit,
  * the first bufsize bytes are stored and W9XTLS_ERR_BUFFER is returned,
- * with *body_len set to the full size (when known) so the caller can retry
- * with a larger buffer. */
+ * with *body_len set to the full size so the caller can retry with a larger
+ * buffer (-1 if a compressed body would expand past 64 MB). */
 W9XTLS_API int W9XTLS_CALL w9xtls_fetch_mem(w9xtls_ctx *ctx, const char *url,
         const char *extra_headers, char *buf, long bufsize,
         long *body_len, int *http_status);
@@ -234,6 +234,14 @@ W9XTLS_API void W9XTLS_CALL w9xtls_ctx_set_deadline(w9xtls_ctx *ctx, unsigned lo
  * makes its own connection with "Connection: close". */
 #define W9XTLS_POOL_SLOTS 4
 W9XTLS_API void W9XTLS_CALL w9xtls_ctx_set_keepalive(w9xtls_ctx *ctx, int max_idle);
+
+/* Compression for the fetch API. By default fetches send
+ * "Accept-Encoding: gzip" and decompress gzip responses as they arrive, so
+ * w9xtls_fetch_mem / _file still return the plain body (often 3-10 times
+ * less to download). Every gzip member's CRC-32 and length are checked. on
+ * = 0 turns this off. If extra_headers contains its own Accept-Encoding,
+ * the body is returned exactly as received, compressed or not. */
+W9XTLS_API void W9XTLS_CALL w9xtls_ctx_set_gzip(w9xtls_ctx *ctx, int on);
 
 /* ---- Clock ------------------------------------------------------------- */
 

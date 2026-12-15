@@ -137,6 +137,45 @@ int main(int argc, char **argv)
         if (f) fclose(f);
     }
 
+    /* gzip: asked for by default and decompressed; CRC checked. */
+    {
+        static char big[1100000];
+        const long plain_len = 1300L * 29;    /* GZ_TEXT in https_server.py */
+        rc = mem("/gz", big, sizeof(big), &len, &st);
+        ok(rc == W9XTLS_OK && len == plain_len && memcmp(big, "Win9XTLS gzip test line 0000\n", 29) == 0 &&
+           memcmp(big + plain_len - 29, "Win9XTLS gzip test line 1299\n", 29) == 0,
+           "gzip response is decompressed (fetch_mem)", rc);
+        rc = mem("/gz-bad", big, sizeof(big), &len, &st);
+        ok(rc == W9XTLS_ERR_HTTP && strstr(w9xtls_last_error_detail(), "gzip"),
+           "gzip with a wrong CRC-32 is an error", rc);
+        rc = mem("/gz", buf, 1000, &len, &st);
+        ok(rc == W9XTLS_ERR_BUFFER && len == plain_len,
+           "too-small buffer reports the decompressed size", rc);
+        rc = mem("/gz-big", big, sizeof(big), &len, &st);
+        ok(rc == W9XTLS_OK && len == plain_len * 20, "larger gzip body (760 KB)", rc);
+
+        sprintf(url, "https://localhost:%u/gz", port);
+        remove("fetch_gz.txt");
+        rc = w9xtls_fetch_file(ctx, url, NULL, "fetch_gz.txt", &len, &st);
+        {
+            FILE *f = fopen("fetch_gz.txt", "rb");
+            long n = 0;
+            if (f) { fseek(f, 0, SEEK_END); n = ftell(f); fclose(f); }
+            ok(rc == W9XTLS_OK && len == plain_len && n == plain_len,
+               "gzip response is decompressed (fetch_file)", rc);
+        }
+
+        rc = w9xtls_fetch_mem(ctx, url, "Accept-Encoding: gzip\r\n", big, sizeof(big), &len, &st);
+        ok(rc == W9XTLS_OK && len > 0 && len < plain_len &&
+           (unsigned char)big[0] == 0x1F && (unsigned char)big[1] == 0x8B,
+           "caller's own Accept-Encoding: body returned as sent", rc);
+
+        w9xtls_ctx_set_gzip(ctx, 0);
+        rc = mem("/gz", big, sizeof(big), &len, &st);
+        ok(rc == W9XTLS_OK && len == plain_len, "gzip off: server sends plain text", rc);
+        w9xtls_ctx_set_gzip(ctx, 1);
+    }
+
     /* Keep-alive: repeat fetches to the same host share one connection. */
     {
         long before, after;

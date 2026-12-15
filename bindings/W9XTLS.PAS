@@ -116,6 +116,8 @@ function  w9xtls_fetch_file(ctx: PW9xTlsCtx; url, extra_headers, path: PAnsiChar
 procedure w9xtls_ctx_set_deadline(ctx: PW9xTlsCtx; total_ms: Cardinal); stdcall; external W9XTLS_DLL;
 { Reuse connections between fetches (keep-alive): up to 4 idle, 0 = off }
 procedure w9xtls_ctx_set_keepalive(ctx: PW9xTlsCtx; max_idle: Integer); stdcall; external W9XTLS_DLL;
+{ Ask for gzip and decompress it (default 1); 0 = plain downloads }
+procedure w9xtls_ctx_set_gzip(ctx: PW9xTlsCtx; on_off: Integer); stdcall; external W9XTLS_DLL;
 
 { Clock (for PCs with a wrong date); sntp_server nil = pool.ntp.org }
 function  w9xtls_set_clock_mode(mode: Integer; sntp_server: PAnsiChar): Integer; stdcall; external W9XTLS_DLL;

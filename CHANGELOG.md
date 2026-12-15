@@ -10,6 +10,13 @@ All notable changes to Win9XTLS. Versions follow [semantic versioning](https://s
   connection stays open if the server allows it, and the next fetch to the
   same host reuses it with no handshake. Up to 4 idle connections per
   context, 30 s each; `w9xtls_ctx_set_keepalive()` tunes or disables it.
+- gzip in the fetch API: requests `Accept-Encoding: gzip` and decompresses
+  as data arrives, checking every member's CRC-32 and length; compressed
+  bodies are capped (64 MB when counting past a memory buffer) against zip
+  bombs. `w9xtls_ctx_set_gzip()` turns it off; a caller's own
+  `Accept-Encoding` gets the raw body. Uses miniz 3.1.2 (MIT, decompression
+  only, about 17 KB in the DLL).
+- Fuzz target for the gzip decoder; 22 decoder tests.
 
 ## 0.4.0 - 2026-12-14
 

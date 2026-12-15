@@ -80,7 +80,7 @@
 - [x] Connection reuse (HTTP keep-alive) in the fetch API
 - [x] One-call fetch (`w9xtls_fetch_mem` / `w9xtls_fetch_file`) with safe
       redirect following (https only, at most 5)
-- [ ] gzip decoding (zlib) for the fetch API
+- [x] gzip decoding for the fetch API (miniz 3.1.2, decompression only)
 - [x] Clock fallback: use SNTP time for certificate checks when the PC's
       clock is wrong (flat CMOS batteries are common on old hardware)
       Confirmed on Windows 95 (P166): with the date set to 2015, `W9XGET

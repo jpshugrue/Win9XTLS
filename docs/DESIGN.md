@@ -156,3 +156,18 @@ the roadmap.
   problem applies; well beyond the useful life of these machines, but
   noted.
 
+## Fetch API: keep-alive and gzip
+
+- **Keep-alive:** each context keeps up to 4 idle connections (30 s). A
+  fetch takes one for the same host:port if it is still open
+  (`w9xtls_conn_alive`); if the server closed it just as it was reused and
+  nothing came back, the GET is repeated once on a new connection. A
+  connection is parked only after a complete response that allows reuse;
+  aborted or failed transfers close it.
+- **gzip:** `src/w9x_gunzip.c` is a byte-at-a-time state machine for the
+  RFC 1952 header (so it can be split anywhere) around miniz's raw inflate,
+  with CRC-32 and ISIZE checks per member and concatenated members. The
+  decompressed size is capped (64 MB when only counting past a memory
+  buffer, 2 GB for files) so a small response can't expand without bound.
+  A compressed `Content-Length` is not used as the body size.
+

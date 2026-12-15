@@ -108,6 +108,8 @@ Public Declare Sub w9xtls_ctx_set_deadline Lib "W9XTLS.DLL" (ByVal ctx As Long, 
 ' Reuse connections between fetches (keep-alive): up to 4 idle, 0 = off
 Public Const W9XTLS_POOL_SLOTS As Long = 4
 Public Declare Sub w9xtls_ctx_set_keepalive Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal max_idle As Long)
+' Ask for gzip and decompress it (default 1); 0 = plain downloads
+Public Declare Sub w9xtls_ctx_set_gzip Lib "W9XTLS.DLL" (ByVal ctx As Long, ByVal on_off As Long)
 
 ' ---- Clock (for PCs with a wrong date) ------------------------------------
 ' sntp_server: "" for pool.ntp.org

@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "w9xtls.h"
 
 #define UA "User-Agent: W9XDLLT/" W9XTLS_VERSION_STRING " (Win9XTLS DLL test)\r\n"
@@ -39,7 +40,7 @@ static const char *const exports[] = {
     "w9xtls_version", "w9xtls_wolfssl_version", "w9xtls_abi_version",
     "w9xtls_ctx_add_local_cas", "w9xtls_ctx_set_deadline",
     "w9xtls_set_clock_mode", "w9xtls_sync_clock", "w9xtls_clock_offset",
-    "w9xtls_ctx_set_keepalive"
+    "w9xtls_ctx_set_keepalive", "w9xtls_ctx_set_gzip"
 };
 
 typedef const char *(__stdcall *str_fn)(void);
@@ -173,6 +174,25 @@ static void part2(void)
               "https://en.wikipedia.org/api/rest_v1/page/summary/Encarta",
               buf, sizeof(buf), 200);
         w9xtls_ctx_set_deadline(ctx, 0);
+
+        {
+            /* gzip: Wikipedia compresses when asked; the result must be the
+             * same plain text either way. */
+            long zlen = 0, plen = 0;
+            int zst = 0, pst = 0, rz, rp;
+            static char other[524288];
+            rz = w9xtls_fetch_mem(ctx, "https://en.wikipedia.org/wiki/Encarta", UA,
+                                  buf, sizeof(buf), &zlen, &zst);
+            w9xtls_ctx_set_gzip(ctx, 0);
+            rp = w9xtls_fetch_mem(ctx, "https://en.wikipedia.org/wiki/Encarta", UA,
+                                  other, sizeof(other), &plen, &pst);
+            w9xtls_ctx_set_gzip(ctx, 1);
+            printf("       article with gzip: %ld bytes; without: %ld bytes\n", zlen, plen);
+            ok(rz == W9XTLS_OK && rp == W9XTLS_OK && zst == 200 && pst == 200 &&
+               zlen > 100000 && labs(zlen - plen) < 2000 &&
+               strstr(buf, "Encarta") != NULL,
+               "gzip download decodes to the same page");
+        }
 
         rc = w9xtls_sync_clock(NULL, &off);
         printf("       SNTP: %s, this PC's clock is off by %+ld s\n",

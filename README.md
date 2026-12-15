@@ -50,9 +50,10 @@ every on-target test passes on all three.
 |---|---|
 | Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
 | Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
-| End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API and clock fallback) | 67/67 passing |
+| End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API, keep-alive, gzip and clock fallback) | 77/77 passing |
+| gzip decoder: all header fields, multi-member, corrupt/truncated data, size limits | 22/22 passing |
 | W9XPROXY end-to-end tests (native) | 45/45 passing |
-| Fuzzing: HTTP, PEM, SNTP and URL parsers (libFuzzer in CI, ASan/UBSan) | no findings (10 million mutations each locally) |
+| Fuzzing: HTTP, PEM, SNTP, URL parsers and the gzip decoder (libFuzzer in CI, ASan/UBSan) | no findings (3–10 million mutations each locally) |
 | `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95, 98 SE and ME (0.3); 21/21 on Windows 95 (0.4) |
 | Open Watcom v2 cross-build → `W9XGET.EXE`, `W9XPROXY.EXE`, `W9XTLS.DLL` (~800 KB each) | builds (also in CI) |
 | Import check: only KERNEL32/USER32/WS2_32 functions present on Windows 95 | passing |
@@ -220,7 +221,10 @@ rc = w9xtls_fetch_mem(ctx, "https://en.wikipedia.org/api/rest_v1/page/summary/En
 
 It follows redirects (only to other `https://` addresses), returns the HTTP
 status separately from network errors, and tells you the full size if the
-buffer was too small. Repeat calls to the same site resume the TLS session.
+buffer was too small. It asks for gzip and decompresses it as it arrives
+(often 3–10 times less to download), and reuses the open connection for the
+next fetch to the same site, so repeat calls skip the handshake entirely.
+`w9xtls_ctx_set_gzip()` and `w9xtls_ctx_set_keepalive()` turn these off.
 
 ### Shipping a program that uses it
 
@@ -268,7 +272,7 @@ buffer was too small. Repeat calls to the same site resume the TLS session.
   who can tamper with your traffic could feed a wrong time. The library
   refuses any time earlier than its own build date, so that can't revive
   long-expired certificates; it's off unless a program turns it on.
-- **The parsers are fuzzed** (HTTP, PEM, SNTP, URLs) in CI with libFuzzer
+- **The parsers are fuzzed** (HTTP, PEM, SNTP, URLs, gzip) in CI with libFuzzer
   and AddressSanitizer: `make fuzz-smoke`, or `make fuzz` with clang.
 - **Randomness** comes from a conservative entropy pool (see
   `docs/DESIGN.md`); it is the part most worth reviewing.
@@ -284,6 +288,10 @@ buffer was too small. Repeat calls to the same site resume the TLS session.
 
 GPL-3.0-or-later, the same as the open-source wolfSSL release it links with.
 See `LICENSE`.
+
+Third-party code: wolfSSL (GPL-3.0, `third_party/wolfssl`, a submodule) and
+the decompression part of miniz 3.1.2 (MIT, `third_party/miniz`, see its
+`README.md`). Programs that ship `W9XTLS.DLL` should include both licences.
 
 What that means for you: a program that uses Win9XTLS (linked statically
 or through `W9XTLS.DLL`) is a combined work with wolfSSL and must also be

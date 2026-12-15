@@ -14,11 +14,17 @@
 #include "w9xtls_int.h"
 #include "w9x_http.h"
 #include "w9x_platform.h"
+#include "w9x_gunzip.h"
 
 #define MAX_REDIRECTS 5
 #define URL_CAP       2048
 #define HOST_CAP      256
 #define PATH_CAP      2048
+
+/* How much a gzip body may expand to. In memory mode, decompression past
+ * the buffer only counts bytes (to report the size), up to this limit. */
+#define GZ_MEM_COUNT_LIMIT  (64UL * 1024 * 1024)
+#define GZ_FILE_LIMIT       0x7FFFFFFFUL
 
 /* Where the body goes. Only the final (non-redirect) response is kept. */
 typedef struct sink {
@@ -33,44 +39,15 @@ typedef struct sink {
     long  total;        /* body bytes seen, or the announced length         */
     int   discard;      /* this response is a redirect: ignore its body     */
     int   err;          /* W9XTLS_ERR_* that made us abort, 0 if none       */
+    /* gzip */
+    int   want_gzip;    /* we sent Accept-Encoding: gzip                    */
+    w9x_gunzip *gz;     /* decoder for this response, or NULL               */
 } sink;
 
-static int is_redirect(int status)
-{
-    return status == 301 || status == 302 || status == 303 ||
-           status == 307 || status == 308;
-}
-
-static int on_header(void *user, const w9xhttp_response *resp, const char *line)
+/* Store or write decompressed (or plain) body bytes. */
+static int deliver(void *user, const char *data, int len)
 {
     sink *k = (sink *)user;
-    if (line != NULL) return 0;
-    /* End of headers: decide what to do with the body. */
-    k->discard = is_redirect(resp->status) && resp->location[0] != '\0';
-    if (k->discard) return 0;
-    k->stored = 0;
-    k->total = 0;
-    if (k->buf != NULL && resp->content_length > k->cap) {
-        /* Known not to fit: report the size without downloading it all. */
-        k->total = resp->content_length;
-        k->err = W9XTLS_ERR_BUFFER;
-        return 1;
-    }
-    if (k->path != NULL) {
-        k->fp = fopen(k->path, "wb");
-        if (k->fp == NULL) {
-            w9xtls__set_detail("cannot create", k->path);
-            k->err = W9XTLS_ERR_FILE;
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int on_body(void *user, const char *data, int len)
-{
-    sink *k = (sink *)user;
-    if (k->discard) return 0;
     k->total += len;
     if (k->buf != NULL) {
         long room = k->cap - k->stored;
@@ -87,6 +64,86 @@ static int on_body(void *user, const char *data, int len)
         return 1;
     }
     return 0;
+}
+
+static int has_token(const char *list, const char *token)
+{
+    size_t n = strlen(token);
+    for (; *list; list++) {
+        size_t i;
+        for (i = 0; i < n; i++) {
+            char c = list[i];
+            if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+            if (c != token[i]) break;
+        }
+        if (i == n) return 1;
+    }
+    return 0;
+}
+
+static int is_redirect(int status)
+{
+    return status == 301 || status == 302 || status == 303 ||
+           status == 307 || status == 308;
+}
+
+static int on_header(void *user, const w9xhttp_response *resp, const char *line)
+{
+    sink *k = (sink *)user;
+    if (line != NULL) return 0;
+    /* End of headers: decide what to do with the body. */
+    k->discard = is_redirect(resp->status) && resp->location[0] != '\0';
+    if (k->discard) return 0;
+    k->stored = 0;
+    k->total = 0;
+    if (k->want_gzip && has_token(resp->content_encoding, "gzip")) {
+        unsigned long limit = k->buf == NULL ? GZ_FILE_LIMIT :
+            (unsigned long)k->cap > GZ_MEM_COUNT_LIMIT ? (unsigned long)k->cap :
+            GZ_MEM_COUNT_LIMIT;
+        k->gz = w9xgz_new(limit, deliver, k);
+        if (k->gz == NULL) { k->err = W9XTLS_ERR_NOMEM; return 1; }
+    }
+    /* A compressed Content-Length says nothing about the decompressed size. */
+    if (k->gz == NULL && k->buf != NULL && resp->content_length > k->cap) {
+        /* Known not to fit: report the size without downloading it all. */
+        k->total = resp->content_length;
+        k->err = W9XTLS_ERR_BUFFER;
+        return 1;
+    }
+    if (k->path != NULL) {
+        k->fp = fopen(k->path, "wb");
+        if (k->fp == NULL) {
+            w9xtls__set_detail("cannot create", k->path);
+            k->err = W9XTLS_ERR_FILE;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int gz_error(sink *k, int r)
+{
+    if (r == W9XGZ_ERR_ABORT && k->err) return 1;       /* deliver() failed */
+    if (r == W9XGZ_ERR_LIMIT && k->buf != NULL) {
+        w9xtls__set_detail("compressed response expands past 64 MB", NULL);
+        k->err = W9XTLS_ERR_BUFFER;
+        k->total = -1;                                    /* size unknown */
+        return 1;
+    }
+    w9xtls__set_detail("gzip", w9xgz_strerror(r));
+    k->err = r == W9XGZ_ERR_NOMEM ? W9XTLS_ERR_NOMEM : W9XTLS_ERR_HTTP;
+    return 1;
+}
+
+static int on_body(void *user, const char *data, int len)
+{
+    sink *k = (sink *)user;
+    if (k->discard) return 0;
+    if (k->gz != NULL) {
+        int r = w9xgz_feed(k->gz, (const unsigned char *)data, (size_t)len);
+        return r == W9XGZ_OK ? 0 : gz_error(k, r);
+    }
+    return deliver(k, data, len);
 }
 
 static int tls_read(void *io, void *buf, int len)
@@ -157,7 +214,7 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
     url = (char *)malloc(URL_CAP);
     host = (char *)malloc(HOST_CAP);
     path = (char *)malloc(PATH_CAP);
-    extra = (char *)malloc((extra_in ? strlen(extra_in) : 0) + 32);
+    extra = (char *)malloc((extra_in ? strlen(extra_in) : 0) + 64);
     if (!url || !host || !path || !extra) { rc = W9XTLS_ERR_NOMEM; goto out; }
     if (limit) {
         deadline = w9xp_ticks_ms() + limit;
@@ -167,6 +224,10 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
     strcpy(extra, extra_in ? extra_in : "");
     if (!w9xtls__pool_enabled(ctx))
         strcat(extra, "Connection: close\r\n");   /* HTTP/1.1 default: keep */
+    /* Ask for gzip unless turned off, or the caller chose an encoding (then
+     * the body is handed over exactly as received). */
+    k->want_gzip = w9xtls__ctx_gzip(ctx) && !has_token(extra, "accept-encoding:");
+    if (k->want_gzip) strcat(extra, "Accept-Encoding: gzip\r\n");
 
     for (hops = 0; hops <= MAX_REDIRECTS; hops++) {
         w9xtls_conn *conn;
@@ -201,7 +262,16 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
             memset(&resp, 0, sizeof(resp));
             k->discard = 0;
             k->err = 0;
+            w9xgz_free(k->gz);
+            k->gz = NULL;
             r = w9xhttp_request_ex(&io, &q, &resp, on_header, on_body, k);
+            if (r == W9XHTTP_OK && k->gz != NULL) {
+                int g = w9xgz_finish(k->gz);
+                if (g != W9XGZ_OK) {
+                    gz_error(k, g);
+                    r = W9XHTTP_ERR_ABORT;
+                }
+            }
             if (reused && r != W9XHTTP_OK && resp.status == 0 && !k->err &&
                 !w9xtls__conn_deadline_hit(conn)) {
                 /* The server closed the idle connection just as we used it
@@ -247,6 +317,8 @@ static int fetch(w9xtls_ctx *ctx, const char *url_in, const char *extra_in,
     rc = W9XTLS_ERR_REDIRECT;
 
 out:
+    w9xgz_free(k->gz);
+    k->gz = NULL;
     free(url); free(host); free(path); free(extra);
     return rc;
 }
@@ -267,7 +339,7 @@ W9XTLS_API int W9XTLS_CALL w9xtls_fetch_mem(w9xtls_ctx *ctx, const char *url,
     if (body_len) *body_len = k.total;
     if (rc == W9XTLS_OK && k.total > k.cap)
         rc = W9XTLS_ERR_BUFFER;
-    if (rc == W9XTLS_ERR_BUFFER) {
+    if (rc == W9XTLS_ERR_BUFFER && k.total >= 0) {
         char sizes[80];
         sprintf(sizes, "body is %ld bytes, buffer holds %ld", k.total, k.cap);
         w9xtls__set_detail(sizes, NULL);
