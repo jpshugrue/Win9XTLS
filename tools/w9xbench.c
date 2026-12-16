@@ -170,7 +170,7 @@ int main(void)
     printf("W9XBENCH: Win9XTLS %s, wolfSSL %s%s\n\n", w9xtls_version(),
            w9xtls_wolfssl_version(),
 #ifdef WOLFSSL_SP_4096
-           ", fast RSA-4096 maths (WOLFSSL_SP_4096)"
+           ", fast RSA-4096 math (WOLFSSL_SP_4096)"
 #else
            ""
 #endif

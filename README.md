@@ -167,7 +167,7 @@ Limits:
   single-threaded for 9x.
 - **Sites behind strict bot protection may refuse it.** Akamai-protected
   sites (for example text.npr.org and lite.cnn.com) answer "Access Denied"
-  even with a modern User-Agent, because they recognise the TLS handshake
+  even with a modern User-Agent, because they recognize the TLS handshake
   itself as a non-browser client. Imitating a browser's handshake is
   deliberately out of scope.
 
@@ -238,7 +238,7 @@ next fetch to the same site, so repeat calls skip the handshake entirely.
   copy would start from the same random state. (The library refuses to
   start without enough entropy, so a missing file is fine.)
 - **One thread at a time.** wolfSSL is built single-threaded for Windows
-  9x. If your program uses several threads, serialise every call yourself.
+  9x. If your program uses several threads, serialize every call yourself.
 - **Init and cleanup are counted**, so an add-in and its host (or two
   libraries) can each call `w9xtls_global_init()` / `w9xtls_global_cleanup()`.
 - **The clock matters.** Certificate checks fail if the PC's date is wrong,
@@ -284,20 +284,20 @@ next fetch to the same site, so repeat calls skip the handshake entirely.
 - **APIs with a User-Agent policy** (Wikimedia's, for example): send your own
   `User-Agent:` header, including contact details.
 
-## Licence
+## License
 
 GPL-3.0-or-later, the same as the open-source wolfSSL release it links with.
 See `LICENSE`.
 
 Third-party code: wolfSSL (GPL-3.0, `third_party/wolfssl`, a submodule) and
 the decompression part of miniz 3.1.2 (MIT, `third_party/miniz`, see its
-`README.md`). Programs that ship `W9XTLS.DLL` should include both licences.
+`README.md`). Programs that ship `W9XTLS.DLL` should include both licenses.
 
 What that means for you: a program that uses Win9XTLS (linked statically
 or through `W9XTLS.DLL`) is a combined work with wolfSSL and must also be
 distributed under GPL-3.0-compatible terms, with its source available.
 Hobby and open-source projects are fine. For a closed-source program,
-wolfSSL offers commercial licences; contact wolfSSL Inc. This is a summary,
+wolfSSL offers commercial licenses; contact wolfSSL Inc. This is a summary,
 not legal advice.
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md).

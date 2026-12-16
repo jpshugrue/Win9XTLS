@@ -492,7 +492,7 @@ static void emit_header(relay *rl, const char *line, int keep_length)
                          !strcmp(name, "refresh"))) {
         sb_replace(&v, line, "https://", "http://");
     } else if (rl->upgraded && !strcmp(name, "set-cookie")) {
-        /* Old browsers honour "Secure" and would never send the cookie back
+        /* Old browsers honor "Secure" and would never send the cookie back
          * over our http:// side, breaking logins. */
         sb_replace(&v, line, "; secure", "");
     } else {
@@ -655,7 +655,7 @@ static int parse_target(request *rq)
     h = strstr(rq->url, "://") + 3;
     for (e = h; *e && *e != '/' && *e != '?' && *e != '#'; e++)
         if (*e == ':') rq->explicit_port = 1;
-    {   /* host names are case-insensitive; normalise for the pool key */
+    {   /* host names are case-insensitive; normalize for the pool key */
         char *c;
         for (c = rq->host; *c; c++) *c = lc(*c);
     }

@@ -34,7 +34,7 @@ struct w9x_gunzip {
     unsigned long count;        /* bytes left in a fixed-size field */
     unsigned char trailer[8];
     int           members;      /* completed members */
-    int           inflating;    /* mz_stream initialised */
+    int           inflating;    /* mz_stream initialized */
     mz_stream     zs;
     mz_ulong      crc;          /* CRC-32 of this member's output */
     unsigned long member_out;   /* this member's output length (mod 2^32) */

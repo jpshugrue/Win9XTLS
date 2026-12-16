@@ -99,7 +99,7 @@ static int do_time(const char *server)
 
 /* -v: where the connection setup time went. "cpu" is the TLS handshake
  * minus the time spent waiting for the network, i.e. mostly the public-key
- * maths and certificate checks. */
+ * math and certificate checks. */
 static void print_timing(FILE *f, w9xtls_conn *conn)
 {
     w9xtls__timing t;

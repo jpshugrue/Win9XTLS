@@ -4,7 +4,7 @@
  *
  * Compiled into wolfSSL with -DWOLFSSL_USER_SETTINGS. The same profile is
  * used for the native (macOS/Linux) test build and the Windows 9x build, so
- * protocol behaviour you test on the Mac is the behaviour you ship.
+ * protocol behavior you test on the Mac is the behavior you ship.
  *
  * Goals:
  *   - TLS 1.3 + TLS 1.2 client, nothing older.

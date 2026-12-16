@@ -10,7 +10,7 @@ built, through `src/w9x_miniz.c` / `src/w9x_miniz.h`, which set
 |---|---|
 | Project | https://github.com/richgel999/miniz |
 | Version | 3.1.2 (release amalgamation; `MZ_VERSION` "11.3.2") |
-| Licence | MIT (see `LICENSE`), compatible with Win9XTLS's GPL-3.0 |
+| License | MIT (see `LICENSE`), compatible with Win9XTLS's GPL-3.0 |
 | Files | `miniz.c`, `miniz.h`, `LICENSE`, unmodified from the release zip |
 
 SHA-256 of the files as released:

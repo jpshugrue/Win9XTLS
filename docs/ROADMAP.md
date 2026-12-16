@@ -48,7 +48,7 @@
 - [x] Confirmed on the P166: `W9XGET --bench 5` resumed handshakes 2-5
       (avg 180 ms vs 1552 ms full); W9XPROXY logs `https-resumed` after its
       idle connections expire (en.wikipedia.org connect 216 ms vs 1541 ms)
-- [x] Entropy behaviour on 86Box / Windows 95 (2026-12-15). Pentium 166:
+- [x] Entropy behavior on 86Box / Windows 95 (2026-12-15). Pentium 166:
       cold start (no seed file) 591 bits in 466 ms, warm 57 ms. Cyrix 6x86
       (no timestamp counter, so timer jitter comes from the performance
       counter): cold start 577 bits in 200 ms, warm 512-527 bits in
@@ -61,7 +61,7 @@
 - [x] MinGW build run on Windows 95 (P166, 2026-12-15): W9XGET fetches
       Wikipedia over TLS 1.3. Surprise: its handshake needs 498 ms of CPU
       against 1126 ms for the Open Watcom build (686 ms vs 1428 ms in all),
-      so GCC's code is ~2.3x faster for the big-number maths
+      so GCC's code is ~2.3x faster for the big-number math
 - [ ] Next: decide whether release binaries should be built with MinGW-w64.
       Needs RUNTESTS, W9XBENCH and the proxy tests on the MinGW build, a
       MinGW build of W9XTLS.DLL (exports, `__stdcall` names, VB/Delphi

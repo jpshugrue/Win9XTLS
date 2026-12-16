@@ -54,7 +54,7 @@ def main():
         print("FAIL ok case:", rc, srv, off); failures += 1
     rc, _, _ = probe("unsync")
     if rc != -4:
-        print("FAIL unsynchronised server not rejected:", rc); failures += 1
+        print("FAIL unsynchronized server not rejected:", rc); failures += 1
     rc, _, _ = probe("spoof")
     if rc != -3:
         print("FAIL spoofed reply not ignored:", rc); failures += 1

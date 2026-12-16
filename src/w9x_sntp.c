@@ -33,7 +33,7 @@ int w9xsntp_parse_reply(const unsigned char *resp, int n,
     stratum = resp[1];
     if (mode != 4 || stratum == 0 || stratum > 15 || (resp[0] >> 6) == 3)
         return W9XSNTP_ERR_BAD;          /* not a server / kiss-o'-death /
-                                            unsynchronised                 */
+                                            unsynchronized                 */
     secs = get_u32(resp + 40);           /* server transmit timestamp     */
     if (secs == 0) return W9XSNTP_ERR_BAD;
 
@@ -103,7 +103,7 @@ const char *w9xsntp_strerror(int err)
     case W9XSNTP_ERR_DNS:  return "time server name lookup failed";
     case W9XSNTP_ERR_NET:  return "network error talking to time server";
     case W9XSNTP_ERR_TIME: return "no reply from time server";
-    case W9XSNTP_ERR_BAD:  return "invalid or unsynchronised time server reply";
+    case W9XSNTP_ERR_BAD:  return "invalid or unsynchronized time server reply";
     case W9XSNTP_ERR_SPOOF: return "reply was not an answer to our request";
     default:               return "unknown SNTP error";
     }

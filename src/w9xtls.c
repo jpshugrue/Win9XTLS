@@ -101,7 +101,7 @@ struct w9xtls_conn {
     char          host[MAX_HOST];
 };
 
-static int  g_initialised;
+static int  g_initialized;
 static char g_seed_path[260];
 static char g_detail[256];
 
@@ -236,7 +236,7 @@ int W9XTLS_CALL w9xtls_set_clock_mode(int mode, const char *sntp_server)
 int W9XTLS_CALL w9xtls_sync_clock(const char *sntp_server, long *offset_s)
 {
     if (offset_s) *offset_s = 0;
-    if (!g_initialised) return W9XTLS_ERR_INIT;
+    if (!g_initialized) return W9XTLS_ERR_INIT;
     g_detail[0] = '\0';
     return clock_sync(sntp_server, offset_s);
 }
@@ -289,7 +289,7 @@ const char *W9XTLS_CALL w9xtls_strerror(int err)
     case W9XTLS_OK:             return "success";
     case W9XTLS_ERR_ARG:        return "invalid argument";
     case W9XTLS_ERR_NOMEM:      return "out of memory";
-    case W9XTLS_ERR_INIT:       return "library not initialised";
+    case W9XTLS_ERR_INIT:       return "library not initialized";
     case W9XTLS_ERR_ENTROPY:    return "not enough entropy to seed the RNG";
     case W9XTLS_ERR_RESOLVE:    return "host name lookup failed";
     case W9XTLS_ERR_CONNECT:    return "TCP connection failed";
@@ -325,14 +325,14 @@ static unsigned g_init_count;
 
 int W9XTLS_CALL w9xtls_global_init(const char *seed_file)
 {
-    if (g_initialised) {
+    if (g_initialized) {
         g_init_count++;
         return W9XTLS_OK;
     }
     g_detail[0] = '\0';
 
     if (w9xp_net_init() != W9XP_OK) {
-        set_detail("network initialisation (WSAStartup) failed", NULL);
+        set_detail("network initialization (WSAStartup) failed", NULL);
         return W9XTLS_ERR_INIT;
     }
 
@@ -355,14 +355,14 @@ int W9XTLS_CALL w9xtls_global_init(const char *seed_file)
         return W9XTLS_ERR_INIT;
     }
     wc_SetTimeCb(lib_time);     /* certificate dates: PC clock + offset */
-    g_initialised = 1;
+    g_initialized = 1;
     g_init_count = 1;
     return W9XTLS_OK;
 }
 
 void W9XTLS_CALL w9xtls_global_cleanup(void)
 {
-    if (!g_initialised) return;
+    if (!g_initialized) return;
     if (--g_init_count > 0) return;     /* someone else still uses it */
     if (g_seed_path[0]) w9x_entropy_save_seedfile(g_seed_path);
     wc_SetTimeCb(NULL);
@@ -370,7 +370,7 @@ void W9XTLS_CALL w9xtls_global_cleanup(void)
     g_clock_tried = 0;
     wolfSSL_Cleanup();
     w9xp_net_cleanup();
-    g_initialised = 0;
+    g_initialized = 0;
 }
 
 void W9XTLS_CALL w9xtls_entropy_event(unsigned long msg, unsigned long wparam,
@@ -485,7 +485,7 @@ w9xtls_ctx *W9XTLS_CALL w9xtls_ctx_new(const w9xtls_options *opt)
     WOLFSSL_METHOD *method;
     int maxv, minv;
 
-    if (!g_initialised) { set_detail("call w9xtls_global_init first", NULL); return NULL; }
+    if (!g_initialized) { set_detail("call w9xtls_global_init first", NULL); return NULL; }
     ctx = (w9xtls_ctx *)calloc(1, sizeof(*ctx));
     if (ctx == NULL) return NULL;
     if (opt) ctx->opt = *opt; else w9xtls_options_default(&ctx->opt);
@@ -1067,7 +1067,7 @@ w9xtls_conn *w9xtls__connect_until(w9xtls_ctx *ctx, const char *host,
     g_detail[0] = '\0';
     if (ctx == NULL || host == NULL || *host == '\0') { *err = W9XTLS_ERR_ARG; return NULL; }
     if (strlen(host) >= MAX_HOST) { set_detail("host name too long", NULL); *err = W9XTLS_ERR_ARG; return NULL; }
-    if (!g_initialised) { *err = W9XTLS_ERR_INIT; return NULL; }
+    if (!g_initialized) { *err = W9XTLS_ERR_INIT; return NULL; }
 
     t0 = w9xp_ticks_ms();
     r = w9xp_resolve4(host, &addr);

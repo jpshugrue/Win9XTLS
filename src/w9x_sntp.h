@@ -19,7 +19,7 @@ extern "C" {
 #define W9XSNTP_ERR_DNS  (-1)
 #define W9XSNTP_ERR_NET  (-2)
 #define W9XSNTP_ERR_TIME (-3)   /* no reply in time                      */
-#define W9XSNTP_ERR_BAD  (-4)   /* malformed / unsynchronised            */
+#define W9XSNTP_ERR_BAD  (-4)   /* malformed / unsynchronized            */
 #define W9XSNTP_ERR_SPOOF (-5)  /* not an answer to our request          */
 
 /* Query `server` (default "pool.ntp.org" if NULL) on `port` (0 = 123).

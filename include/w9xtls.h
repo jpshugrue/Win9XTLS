@@ -24,7 +24,7 @@
  * Threads: wolfSSL is built single-threaded for Windows 9x, and the
  * library keeps process-wide state (the entropy pool, the error detail).
  * Call it from one thread at a time; a program that uses it from several
- * threads must serialise every call itself (e.g. one critical section).
+ * threads must serialize every call itself (e.g. one critical section).
  */
 #ifndef W9XTLS_H
 #define W9XTLS_H
@@ -56,7 +56,7 @@ extern "C" {
 #define W9XTLS_OK              0
 #define W9XTLS_ERR_ARG        (-1)   /* bad argument                        */
 #define W9XTLS_ERR_NOMEM      (-2)
-#define W9XTLS_ERR_INIT       (-3)   /* library/Winsock not initialised     */
+#define W9XTLS_ERR_INIT       (-3)   /* library/Winsock not initialized     */
 #define W9XTLS_ERR_ENTROPY    (-4)   /* could not gather enough randomness  */
 #define W9XTLS_ERR_RESOLVE    (-5)   /* DNS lookup failed                   */
 #define W9XTLS_ERR_CONNECT    (-6)   /* TCP connect failed                  */
@@ -103,7 +103,7 @@ typedef struct w9xtls_conn w9xtls_conn;
 
 /* ---- Library lifetime -------------------------------------------------- */
 
-/* Initialise Winsock, the entropy pool and wolfSSL. seed_file may be NULL;
+/* Initialize Winsock, the entropy pool and wolfSSL. seed_file may be NULL;
  * if given, it is loaded (and immediately rewritten) to carry randomness
  * across runs, so it must be in a writable folder (not on a CD), and
  * programs must not ship one: every copy would start from the same seed.

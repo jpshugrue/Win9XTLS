@@ -1,7 +1,7 @@
 @ECHO OFF
 REM Called by PHASE3.BAT: profile one site (host name or IP address in %1).
 REM One request with the time breakdown, then three full handshakes with
-REM the shipped W9XGET and three with W9XGET4K (fast RSA-4096 maths).
+REM the shipped W9XGET and three with W9XGET4K (fast RSA-4096 math).
 ECHO     %1
 ECHO. >> %OUT%
 ECHO --- %1 >> %OUT%
