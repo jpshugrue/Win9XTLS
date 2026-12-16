@@ -16,19 +16,6 @@ Windows 9x is missing:
 - **A clock check**, because certificates fail when the CMOS clock is wrong.
 - **A tiny HTTP/1.1 client and a test tool**, `W9XGET.EXE`.
 
-```c
-#include "w9xtls.h"
-
-w9xtls_global_init("W9XTLS.RND");
-w9xtls_ctx  *ctx  = w9xtls_ctx_new(NULL);          /* built-in roots */
-w9xtls_conn *conn = w9xtls_connect(ctx, "en.wikipedia.org", 443, &err);
-w9xtls_write_all(conn, request, len);
-while ((n = w9xtls_read(conn, buf, sizeof buf)) > 0) { ... }
-w9xtls_close(conn);
-w9xtls_ctx_free(ctx);
-w9xtls_global_cleanup();
-```
-
 ## Supported systems
 
 | System | Expected | Notes |
@@ -40,37 +27,6 @@ w9xtls_global_cleanup();
 
 CPU: a 486 or newer works. A Pentium or later is strongly recommended, for
 speed and for the RDTSC timer used in entropy gathering.
-
-## Status
-
-Version 0.5.0. Tested natively and on Windows 95 OSR2, 98 SE and ME (86Box):
-every on-target test passes on all three.
-
-| What | State |
-|---|---|
-| Native build (macOS/Linux, x86-64 and ARM64) against wolfSSL 5.9.4 | builds without warnings |
-| Unit tests: SHA-256, entropy, PEM, HTTP parser, URLs, SNTP, CA bundle | passing |
-| End-to-end TLS tests against local OpenSSL / Python servers (incl. the fetch API, keep-alive, gzip and clock fallback) | 77/77 passing |
-| gzip decoder: all header fields, multi-member, corrupt/truncated data, size limits | 22/22 passing |
-| W9XPROXY end-to-end tests (native) | 45/45 passing |
-| Fuzzing: HTTP, PEM, SNTP, URL parsers and the gzip decoder (libFuzzer in CI, ASan/UBSan) | no findings (3–10 million mutations each locally) |
-| `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95, 98 SE and ME (0.3); 22/22 on Windows 95 (0.5) |
-| Open Watcom v2 cross-build → `W9XGET.EXE`, `W9XPROXY.EXE`, `W9XTLS.DLL` (~800 KB each) | builds (also in CI) |
-| Import check: only KERNEL32/USER32/WS2_32 functions present on Windows 95 | passing |
-| Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections, DLL) | **11/11 passing** (~0.5 s full handshakes, ~0.1 s resumed, 530–609 bits entropy) |
-| Windows ME in 86Box: `RUNTESTS.BAT` (incl. DLL) | **11/11 passing** (~0.55 s full handshakes, ~0.11 s resumed) |
-| Windows 95 OSR2 + Winsock 2 update, Pentium (P54C) 166 MHz: `RUNTESTS.BAT` | **11/11 passing**, cold and warm start (avg ~1.3 s full handshakes, ~0.18 s resumed, 35 ms on a reused connection) |
-
-The local TLS tests cover:
-- TLS 1.3 and TLS 1.2, with ECDSA and RSA-PSS server keys.
-- Chain verification and hostname verification, including IP-address hosts.
-- Rejection of untrusted CAs.
-- Detecting expired certificates and reporting a clock hint.
-- Version negotiation and refusal when versions don't match.
-- Session resumption on TLS 1.3 and 1.2, ticket renewal, `--no-resume`,
-  servers that issue no tickets or no fresh ticket after resuming, and (if
-  Go is installed) Go's TLS server.
-- HEAD requests, chunked responses, and a byte-exact 1 MiB download.
 
 ## Quick start (on a Mac or Linux)
 
