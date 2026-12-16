@@ -81,6 +81,10 @@
 - [x] One-call fetch (`w9xtls_fetch_mem` / `w9xtls_fetch_file`) with safe
       redirect following (https only, at most 5)
 - [x] gzip decoding for the fetch API (miniz 3.1.2, decompression only)
+      Confirmed with keep-alive on Windows 95 (P166), `W9XDLLT` 22/22: a
+      reused connection fetched Wikipedia in 35 ms (full handshake 1387 ms,
+      resumed ~230 ms); a 314,668-byte article was identical with and
+      without gzip
 - [x] Clock fallback: use SNTP time for certificate checks when the PC's
       clock is wrong (flat CMOS batteries are common on old hardware)
       Confirmed on Windows 95 (P166): with the date set to 2015, `W9XGET

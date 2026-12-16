@@ -54,12 +54,12 @@ every on-target test passes on all three.
 | gzip decoder: all header fields, multi-member, corrupt/truncated data, size limits | 22/22 passing |
 | W9XPROXY end-to-end tests (native) | 45/45 passing |
 | Fuzzing: HTTP, PEM, SNTP, URL parsers and the gzip decoder (libFuzzer in CI, ASan/UBSan) | no findings (3–10 million mutations each locally) |
-| `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95, 98 SE and ME (0.3); 21/21 on Windows 95 (0.4) |
+| `W9XTLS.DLL`: exports and VB/Delphi declarations checked against the header | passing; `W9XDLLT` 16/16 on Windows 95, 98 SE and ME (0.3); 22/22 on Windows 95 (0.5) |
 | Open Watcom v2 cross-build → `W9XGET.EXE`, `W9XPROXY.EXE`, `W9XTLS.DLL` (~800 KB each) | builds (also in CI) |
 | Import check: only KERNEL32/USER32/WS2_32 functions present on Windows 95 | passing |
 | Windows 98 SE in 86Box: `RUNTESTS.BAT` (Wikipedia, Google, Let's Encrypt, badssl.com rejections, DLL) | **11/11 passing** (~0.5 s full handshakes, ~0.1 s resumed, 530–609 bits entropy) |
 | Windows ME in 86Box: `RUNTESTS.BAT` (incl. DLL) | **11/11 passing** (~0.55 s full handshakes, ~0.11 s resumed) |
-| Windows 95 OSR2 + Winsock 2 update, Pentium (P54C) 166 MHz: `RUNTESTS.BAT` | **11/11 passing**, cold and warm start (avg ~1.3 s full handshakes, ~0.18 s resumed) |
+| Windows 95 OSR2 + Winsock 2 update, Pentium (P54C) 166 MHz: `RUNTESTS.BAT` | **11/11 passing**, cold and warm start (avg ~1.3 s full handshakes, ~0.18 s resumed, 35 ms on a reused connection) |
 
 The local TLS tests cover:
 - TLS 1.3 and TLS 1.2, with ECDSA and RSA-PSS server keys.
