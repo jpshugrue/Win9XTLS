@@ -69,6 +69,10 @@ int  w9xp_last_os_error(void);
 
 /* Clocks. */
 unsigned long w9xp_ticks_ms(void);  /* monotonic-ish ms counter (may wrap)  */
+/* Microsecond counter for timing short intervals (wraps every ~71 minutes;
+ * use differences only). Windows: QueryPerformanceCounter, because
+ * GetTickCount only advances in ~55 ms steps on Windows 95/98/ME. */
+unsigned long w9xp_ticks_us(void);
 long          w9xp_unix_time(void); /* seconds since 1970 per system clock  */
 /* Folder of the running program (the host .exe when inside a DLL), with a
  * trailing separator. Returns 0, or -1 if unknown or too long for cap. */

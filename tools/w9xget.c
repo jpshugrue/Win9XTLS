@@ -5,7 +5,7 @@
  *   W9XGET [options] URL
  *     -o FILE      write the body to FILE (default: stdout)
  *     -I           HEAD request: print status and headers summary only
- *     -v           verbose: protocol, cipher, handshake time, entropy
+ *     -v           verbose: protocol, cipher, where the handshake time went, entropy
  *     -H "K: V"    add a request header (repeatable, max 8)
  *     --tls12      TLS 1.2 only          --tls13   TLS 1.3 only
  *     --ca FILE    trust FILE (PEM or DER) in addition to built-in roots
@@ -35,6 +35,8 @@
 #include "w9x_http.h"
 #include "w9x_sntp.h"
 #include "w9x_entropy.h"
+#include "w9xtls_int.h"   /* w9xtls__conn_timing (diagnostics) */
+#include "w9x_platform.h"  /* w9xp_ticks_us */
 #include "w9x_ca_bundle.h"
 
 #define MAX_HDRS 8
@@ -95,6 +97,17 @@ static int do_time(const char *server)
     return 0;
 }
 
+/* -v: where the connection setup time went. "cpu" is the TLS handshake
+ * minus the time spent waiting for the network, i.e. mostly the public-key
+ * maths and certificate checks. */
+static void print_timing(FILE *f, w9xtls_conn *conn)
+{
+    w9xtls__timing t;
+    w9xtls__conn_timing(conn, &t);
+    fprintf(f, "    dns %lu ms, tcp %lu ms, tls %lu ms (cpu %lu, network wait %lu)\n",
+            t.dns, t.tcp, t.tls, t.tls > t.wait ? t.tls - t.wait : 0UL, t.wait);
+}
+
 int main(int argc, char **argv)
 {
     w9xtls_options opt;
@@ -112,6 +125,7 @@ int main(int argc, char **argv)
         auto_clock = 0;
     const char *sntp = NULL;
     int bench = 0, err, rc = 0;
+    unsigned long t_init;
     FILE *out = stdout;
 
     g_diag = stderr;
@@ -165,16 +179,18 @@ int main(int argc, char **argv)
     opt.no_builtin_cas = ca_only;
     opt.alpn = "http/1.1";
 
+    t_init = w9xp_ticks_us();
     err = w9xtls_global_init(seed);
+    t_init = (w9xp_ticks_us() - t_init) / 1000UL;
     if (err != W9XTLS_OK) {
         fprintf(g_diag, "init: %s (%s)\n", w9xtls_strerror(err),
                 w9xtls_last_error_detail());
         return 2;
     }
     if (verbose)
-        fprintf(g_diag, "* Win9XTLS %s, wolfSSL %s, entropy %u bits, %u built-in roots\n",
-                w9xtls_version(), w9xtls_wolfssl_version(),
-                w9x_entropy_bits(), w9xtls_builtin_ca_count());
+        fprintf(g_diag, "* Win9XTLS %s, wolfSSL %s, entropy %u bits (init %lu ms), "
+                "%u built-in roots\n", w9xtls_version(), w9xtls_wolfssl_version(),
+                w9x_entropy_bits(), t_init, w9xtls_builtin_ca_count());
 
     ctx = w9xtls_ctx_new(&opt);
     if (ctx == NULL) {
@@ -218,6 +234,7 @@ int main(int argc, char **argv)
             printf("handshake %d: %lu ms  %s  %s%s\n", k + 1, ms,
                    w9xtls_conn_version(conn), w9xtls_conn_cipher(conn),
                    w9xtls_conn_resumed(conn) ? "  resumed" : "");
+            if (verbose) print_timing(stdout, conn);
             total += ms;
             if (w9xtls_conn_resumed(conn)) { n_res++; res_total += ms; }
             else full_total += ms;
@@ -242,10 +259,12 @@ int main(int argc, char **argv)
                 w9xtls_strerror(err), w9xtls_last_error_detail());
         rc = 2; goto done;
     }
-    if (verbose)
+    if (verbose) {
         fprintf(g_diag, "* %s %s, handshake %lu ms%s\n", w9xtls_conn_version(conn),
                 w9xtls_conn_cipher(conn), w9xtls_conn_handshake_ms(conn),
                 w9xtls_conn_resumed(conn) ? " (resumed)" : "");
+        print_timing(g_diag, conn);
+    }
     if (verbose && w9xtls_clock_offset() != 0)
         fprintf(g_diag, "* this PC's clock is off by %+ld s; using SNTP time for "
                 "certificate checks\n", w9xtls_clock_offset());

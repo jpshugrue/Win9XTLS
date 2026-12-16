@@ -248,6 +248,13 @@ unsigned long w9xp_ticks_ms(void)
     return (unsigned long)tv.tv_sec * 1000UL + (unsigned long)(tv.tv_usec / 1000);
 }
 
+unsigned long w9xp_ticks_us(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (unsigned long)tv.tv_sec * 1000000UL + (unsigned long)tv.tv_usec;
+}
+
 /* Test hook, macOS/Linux builds only (the Windows platform layer has no
  * such thing): W9XTLS_TEST_CLOCK_SKEW=<seconds> pretends the system clock
  * is off by that much, to exercise the clock fallback. */

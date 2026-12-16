@@ -127,6 +127,34 @@ W9XGET -v --auto-clock https://en.wikipedia.org/ (works, and says how far off
 
 Set the date back to today afterwards.
 
+### Profiling run: `PHASE3.BAT` (optional)
+
+Shows where handshake time goes on a slow CPU. Build the benchmark programs
+as well before making the CD:
+
+```
+make TARGET=watcom && make TARGET=watcom dll && make TARGET=watcom bench
+make TARGET=watcom iso
+```
+
+`make bench` builds `W9XBENCH.EXE` (times each kind of public-key operation
+a handshake may need: X25519, ECDSA P-256 / P-384, RSA-2048 / 4096, plus
+ChaCha20-Poly1305 and SHA-2 speed) and two variants built with
+`WOLFSSL_SP_4096`, wolfSSL's dedicated RSA-4096 code: `W9XB4K.EXE` and
+`W9XGET4K.EXE`. Copy the CD to `C:\W9XTLS` as above, then run `PHASE3` from
+there. It takes about five minutes on a Pentium 166 and writes
+`C:\W9XTLS\PHASE3.TXT`:
+
+1. a cold start (no seed file) and a warm start, with entropy and init time
+2. both crypto benchmarks
+3. per site: one request plus three full handshakes with each W9XGET,
+   each split into DNS, TCP and TLS time, and TLS into CPU time and time
+   spent waiting for the server ("network wait")
+
+`W9XGET -v` prints the same breakdown for any request. Sites that are down
+or refuse old clients show up as `FAILED`; that is a result, not a test
+failure.
+
 ### W9XTLS.DLL
 
 `RUNTESTS.BAT` runs `W9XDLLT C:\W9XTLS` as test [11] when `W9XDLLT.EXE` is on

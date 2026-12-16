@@ -4,8 +4,12 @@
 #  native32: the same tests built as 32-bit code, where long is 32 bits as
 #           on Win32 (catches overflows the 64-bit build hides).
 #  fuzz:    the HTTP, PEM, SNTP and URL parsers under libFuzzer + ASan/UBSan.
-#  watcom:  Open Watcom cross-build of W9XGET, W9XPROXY and W9XTLS.DLL,
-#           with the Windows 9x import check and the DLL export check.
+#  watcom:  Open Watcom cross-build of W9XGET, W9XPROXY, W9XBENCH and
+#           W9XTLS.DLL, with the Windows 9x import and DLL export checks.
+#  mingw:   experimental MinGW-w64 (i686) cross-build plus the Windows 9x
+#           import check. Allowed to fail and not needed for a release:
+#           Watcom is the supported compiler; this shows whether MinGW
+#           builds still avoid APIs that Windows 9x lacks.
 #  release: on a v* tag, attach the binaries, checksums and a complete
 #           source archive (including the pinned wolfSSL) to a GitHub release.
 name: CI
@@ -105,12 +109,15 @@ jobs:
         run: make TARGET=watcom dll
       - name: Windows 9x import check
         run: make TARGET=watcom check-imports
+      - name: Build W9XBENCH and the fast RSA-4096 variants
+        run: make TARGET=watcom bench -j4
       - name: Package
         run: |
           d=dist/win9xtls-bin
           mkdir -p "$d/bindings"
           cp build/watcom/w9xget.exe "$d/W9XGET.EXE"
           cp build/watcom/w9xproxy.exe "$d/W9XPROXY.EXE"
+          cp build/watcom/w9xbench.exe "$d/W9XBENCH.EXE"
           cp build/watcom/w9xtls.lib "$d/w9xtls.lib"
           cp build/watcom/dll/w9xtls.dll "$d/W9XTLS.DLL"
           cp build/watcom/dll/w9xdllt.exe "$d/W9XDLLT.EXE"
@@ -122,6 +129,28 @@ jobs:
         with:
           name: win9xtls-bin
           path: dist/win9xtls-bin
+
+  mingw:
+    name: MinGW-w64 build for Windows 9x (experimental)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install MinGW-w64
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686
+      - name: Build tools and library
+        run: make TARGET=mingw -j4
+      - name: Windows 9x import check
+        run: make TARGET=mingw check-imports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win9xtls-mingw
+          path: |
+            build/mingw/*.exe
+          if-no-files-found: ignore
 
   release:
     name: Publish release

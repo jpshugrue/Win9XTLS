@@ -151,6 +151,8 @@ stop_server
 start_server srv_rsa.pem srv_rsa.key
 expect "TLS 1.3 RSA (PSS signatures)"  0 "TLSv1.3" $G -v --ca-only --ca ca_rsa.pem "$URL"
 expect "TLS 1.2 RSA"                   0 "TLSv1.2" $G -v --tls12 --ca-only --ca ca_rsa.pem "$URL"
+expect "-v shows where the time went"  0 "network wait" $G -v --ca-only --ca ca_rsa.pem "$URL"
+expect "--bench -v shows it per handshake" 0 "cpu [0-9]" $G -v --bench 2 --ca-only --ca ca_rsa.pem "$URL"
 stop_server
 
 start_server srv_ec.pem srv_ec.key -tls1_2

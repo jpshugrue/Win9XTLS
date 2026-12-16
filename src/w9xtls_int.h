@@ -33,4 +33,16 @@ void          w9xtls__pool_put(w9xtls_ctx *ctx, w9xtls_conn *c);
  * root store was generated). */
 long          w9xtls__clock_floor(void);
 
+/* Where a connection's setup time went (diagnostics for W9XGET -v and
+ * --bench; not exported from the DLL). All in milliseconds:
+ *   dns   name lookup
+ *   tcp   TCP connect
+ *   tls   TLS handshake (wolfSSL_connect)
+ *   wait  part of tls spent waiting for the network; tls - wait is CPU
+ * A retried attempt (failed resumption, clock fix) reports the last one. */
+typedef struct {
+    unsigned long dns, tcp, tls, wait;
+} w9xtls__timing;
+void          w9xtls__conn_timing(w9xtls_conn *c, w9xtls__timing *t);
+
 #endif

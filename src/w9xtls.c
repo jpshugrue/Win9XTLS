@@ -83,6 +83,9 @@ struct w9xtls_conn {
     w9xp_sock     sock;
     unsigned long timeout_ms;
     unsigned long handshake_ms;
+    unsigned long dns_ms, tcp_ms, tls_ms;  /* see w9xtls__timing         */
+    unsigned long wait_us;      /* socket waits during the TLS handshake  */
+    int           in_handshake; /* count socket waits into wait_us        */
     int           io_status;    /* last W9XP_* result seen by the callbacks */
     unsigned long deadline;     /* absolute w9xp_ticks_ms() limit; 0 = none */
     int           deadline_hit; /* a timeout came from the deadline         */
@@ -854,8 +857,10 @@ static int io_recv(WOLFSSL *ssl, char *buf, int sz, void *vctx)
 {
     w9xtls_conn *c = (w9xtls_conn *)vctx;
     unsigned long budget = io_budget(c);
+    unsigned long t = w9xp_ticks_us();
     int r = budget ? w9xp_tcp_recv(c->sock, buf, sz, budget) : W9XP_TIMEOUT;
     (void)ssl;
+    if (c->in_handshake) c->wait_us += w9xp_ticks_us() - t;
     c->io_status = r < 0 ? r : W9XP_OK;
     if (r > 0) return r;
     switch (r) {
@@ -869,8 +874,10 @@ static int io_send(WOLFSSL *ssl, char *buf, int sz, void *vctx)
 {
     w9xtls_conn *c = (w9xtls_conn *)vctx;
     unsigned long budget = io_budget(c);
+    unsigned long t = w9xp_ticks_us();
     int r = budget ? w9xp_tcp_send(c->sock, buf, sz, budget) : W9XP_TIMEOUT;
     (void)ssl;
+    if (c->in_handshake) c->wait_us += w9xp_ticks_us() - t;
     c->io_status = r < 0 ? r : W9XP_OK;
     if (r > 0) return r;
     if (r == W9XP_TIMEOUT) return WOLFSSL_CBIO_ERR_TIMEOUT;
@@ -967,6 +974,7 @@ static w9xtls_conn *connect_once(w9xtls_ctx *ctx, const char *host,
         if (sess) wolfSSL_SESSION_free(sess);
         conn_free(c); return NULL;
     }
+    c->tcp_ms = w9xp_ticks_ms() - t0;
 
     c->ssl = wolfSSL_new(ctx->wctx);
     if (c->ssl == NULL) {
@@ -1016,13 +1024,17 @@ static w9xtls_conn *connect_once(w9xtls_ctx *ctx, const char *host,
         wolfSSL_SESSION_free(sess);
     }
 
+    c->in_handshake = 1;
+    t0 = w9xp_ticks_us();
     r = wolfSSL_connect(c->ssl);
+    c->in_handshake = 0;
     if (r != WOLFSSL_SUCCESS) {
         *err = map_wolf_error(c, wolfSSL_get_error(c->ssl, r));
         conn_free(c);
         return NULL;
     }
-    c->handshake_ms = w9xp_ticks_ms() - t0;
+    c->tls_ms = (w9xp_ticks_us() - t0) / 1000UL;
+    c->handshake_ms = c->tcp_ms + c->tls_ms;
     c->resumed = wolfSSL_session_reused(c->ssl) ? 1 : 0;
     if (!c->resumed || wolfSSL_version(c->ssl) != TLS1_3_VERSION) {
         /* the spare is only needed for a resumed TLS 1.3 connection */
@@ -1047,7 +1059,7 @@ w9xtls_conn *w9xtls__connect_until(w9xtls_ctx *ctx, const char *host,
 {
     w9xtls_conn *c;
     WOLFSSL_SESSION *sess = NULL;
-    unsigned long addr, t0;
+    unsigned long addr, t0, dns_ms;
     int r, dummy;
 
     if (err == NULL) err = &dummy;
@@ -1063,6 +1075,7 @@ w9xtls_conn *w9xtls__connect_until(w9xtls_ctx *ctx, const char *host,
         set_detail("could not resolve", host);
         *err = W9XTLS_ERR_RESOLVE; return NULL;
     }
+    dns_ms = w9xp_ticks_ms() - t0;
 
     if (!ctx->opt.no_resumption)
         sess = sess_take(ctx, host, port);
@@ -1081,8 +1094,19 @@ w9xtls_conn *w9xtls__connect_until(w9xtls_ctx *ctx, const char *host,
         *err = W9XTLS_OK;
         c = connect_once(ctx, host, port, addr, NULL, deadline, err);
     }
-    if (c != NULL) c->handshake_ms = w9xp_ticks_ms() - t0;
+    if (c != NULL) {
+        c->dns_ms = dns_ms;
+        c->handshake_ms = w9xp_ticks_ms() - t0;
+    }
     return c;
+}
+
+void w9xtls__conn_timing(w9xtls_conn *c, w9xtls__timing *t)
+{
+    if (t == NULL) return;
+    if (c == NULL) { memset(t, 0, sizeof(*t)); return; }
+    t->dns = c->dns_ms;  t->tcp = c->tcp_ms;
+    t->tls = c->tls_ms;  t->wait = c->wait_us / 1000UL;
 }
 
 int W9XTLS_CALL w9xtls_read(w9xtls_conn *c, void *buf, int len)

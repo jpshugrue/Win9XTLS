@@ -24,7 +24,8 @@
 - [x] badssl.com negative tests behave on Win9x (expired, wrong host, untrusted)
 - [ ] Profile the slower Wikipedia/Let's Encrypt handshakes on the
       Pentium 166 (likely certificate-chain verification, e.g. P-384 or RSA
-      signatures) and tune `WOLFSSL_SP_*` if worthwhile
+      signatures) and tune `WOLFSSL_SP_*` if worthwhile. Tools ready:
+      `W9XBENCH`, `W9XGET -v` time breakdown, `PHASE3.BAT`
 - [x] TLS session resumption (TLS 1.3 tickets, TLS 1.2 tickets / session
       IDs), so W9XPROXY and apps skip repeat handshakes; native tests pass
 - [x] Measured on the Pentium 166 against Wikipedia: full handshakes avg
@@ -36,7 +37,8 @@
       (avg 180 ms vs 1552 ms full); W9XPROXY logs `https-resumed` after its
       idle connections expire (en.wikipedia.org connect 216 ms vs 1541 ms)
 - [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence)
-- [ ] MinGW build checked with `check-imports` and run on Win9x
+- [ ] MinGW build checked with `check-imports` (CI job added, experimental)
+      and run on Win9x
 
 ## 0.3: W9XPROXY
 - [x] HTTP-to-HTTPS upgrading proxy for unmodified programs: link, redirect

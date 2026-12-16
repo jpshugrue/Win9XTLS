@@ -97,7 +97,7 @@ W9XGET      := $(OUT)/w9xget$(EXE)
 PROXY_OBJ   := $(OBJ)/tools/w9xproxy.$(OBJEXT)
 W9XPROXY    := $(OUT)/w9xproxy$(EXE)
 
-.PHONY: fuzz fuzz-smoke miniz-check
+.PHONY: fuzz fuzz-smoke miniz-check bench
 .PHONY: all lib tool dll test unit tls-test proxy-test c89check check-imports cas clean \
         wolfssl-check iso
 
@@ -191,6 +191,42 @@ $(W9XGET): $(TOOL_OBJ) $(LIB_OBJ)
 $(W9XPROXY): $(PROXY_OBJ) $(LIB_OBJ)
 	@$(if $(Q),echo "  LINK    $@")
 	$(Q)$(LINK)
+
+# ---- Benchmarks (Phase 3 profiling) -----------------------------------------
+# w9xbench: times the handshake's crypto with the shipped configuration.
+# The "4k" variants are the same programs built with WOLFSSL_SP_4096 (the
+# dedicated RSA-4096 code), to measure whether it is worth its size.
+BENCH_OBJ   := $(OBJ)/tools/w9xbench.$(OBJEXT)
+W9XBENCH    := $(OUT)/w9xbench$(EXE)
+OBJ4K       := $(OUT)/obj4k
+LIB_OBJ4K   := $(patsubst %.c,$(OBJ4K)/%.$(OBJEXT),$(ALL_LIB_SRC))
+W9XB4K      := $(OUT)/w9xb4k$(EXE)
+W9XGET4K    := $(OUT)/w9xget4k$(EXE)
+
+$(BENCH_OBJ): config/user_settings.h $(wildcard include/*.h src/*.h)
+$(LIB_OBJ4K): config/user_settings.h
+
+$(OBJ4K)/%.$(OBJEXT): %.c
+	@mkdir -p $(dir $@)
+	@$(if $(Q),echo "  CC(4k)  $<")
+	$(Q)$(CC) $(CFLAGS) $(INCLUDES) $(DEFINES) -DWOLFSSL_SP_4096 -c -o $@ $<
+
+$(W9XBENCH): $(BENCH_OBJ) $(LIB_OBJ)
+	@$(if $(Q),echo "  LINK    $@")
+	$(Q)$(LINK)
+
+$(W9XB4K): $(OBJ4K)/tools/w9xbench.$(OBJEXT) $(LIB_OBJ4K)
+	@$(if $(Q),echo "  LINK    $@")
+	$(Q)$(LINK)
+
+$(W9XGET4K): $(OBJ4K)/tools/w9xget.$(OBJEXT) $(LIB_OBJ4K)
+	@$(if $(Q),echo "  LINK    $@")
+	$(Q)$(LINK)
+
+bench: wolfssl-check $(W9XBENCH) $(W9XB4K) $(W9XGET4K)
+ifeq ($(TARGET),watcom)
+	python3 scripts/check_win9x_imports.py $(W9XBENCH) $(W9XB4K) $(W9XGET4K)
+endif
 
 # ---------------------------------------------------------------------------
 # Tests (native only)

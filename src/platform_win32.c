@@ -280,6 +280,18 @@ unsigned long w9xp_ticks_ms(void)
     return (unsigned long)GetTickCount();
 }
 
+unsigned long w9xp_ticks_us(void)
+{
+    static LARGE_INTEGER freq;      /* 0 = not asked yet; -1 = no counter */
+    LARGE_INTEGER now;
+    if (freq.QuadPart == 0 && !QueryPerformanceFrequency(&freq))
+        freq.QuadPart = -1;
+    if (freq.QuadPart <= 0 || !QueryPerformanceCounter(&now))
+        return (unsigned long)GetTickCount() * 1000UL;
+    return (unsigned long)((now.QuadPart / freq.QuadPart) * 1000000 +
+                           (now.QuadPart % freq.QuadPart) * 1000000 / freq.QuadPart);
+}
+
 long w9xp_unix_time(void)
 {
     return (long)time(NULL);
