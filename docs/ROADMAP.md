@@ -54,8 +54,11 @@
       counter): cold start 577 bits in 200 ms, warm 512-527 bits in
       105-451 ms; RUNTESTS 10/10 and W9XDLLT 22/22 on it. Handshakes there
       take ~1.35x the Pentium 166's CPU time (Wikipedia 1.52-1.58 s)
-- [ ] MinGW build checked with `check-imports` (CI job added, experimental)
-      and run on Win9x
+- [x] MinGW build checked with `check-imports` (CI, MinGW-w64 13 / GCC 13.2,
+      2026-12-16): W9XGET and W9XPROXY build and use only functions Windows
+      9x has. Leftover: wolfSSL's headers warn about an implicit `vsnprintf`
+      declaration under MinGW (harmless, to tidy up)
+- [ ] MinGW build run on Win9x
 
 ## 0.3: W9XPROXY
 - [x] HTTP-to-HTTPS upgrading proxy for unmodified programs: link, redirect
