@@ -16,6 +16,8 @@ Windows 9x is missing:
 - **A clock check**, because certificates fail when the CMOS clock is wrong.
 - **A tiny HTTP/1.1 client and a test tool**, `W9XGET.EXE`.
 
+<br clear="right">
+
 ## Supported systems
 
 | System | Expected | Notes |
