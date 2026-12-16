@@ -48,9 +48,12 @@
 - [x] Confirmed on the P166: `W9XGET --bench 5` resumed handshakes 2-5
       (avg 180 ms vs 1552 ms full); W9XPROXY logs `https-resumed` after its
       idle connections expire (en.wikipedia.org connect 216 ms vs 1541 ms)
-- [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence).
-      86Box P166 / Windows 95: cold start 591 bits in 466 ms, warm 57 ms.
-      Still to try: a CPU without a timestamp counter (Cyrix 6x86)
+- [x] Entropy behaviour on 86Box / Windows 95 (2026-12-15). Pentium 166:
+      cold start (no seed file) 591 bits in 466 ms, warm 57 ms. Cyrix 6x86
+      (no timestamp counter, so timer jitter comes from the performance
+      counter): cold start 577 bits in 200 ms, warm 512-527 bits in
+      105-451 ms; RUNTESTS 10/10 and W9XDLLT 22/22 on it. Handshakes there
+      take ~1.35x the Pentium 166's CPU time (Wikipedia 1.52-1.58 s)
 - [ ] MinGW build checked with `check-imports` (CI job added, experimental)
       and run on Win9x
 
