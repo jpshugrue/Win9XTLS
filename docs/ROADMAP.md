@@ -20,12 +20,24 @@
 - [x] Real-world hosts: Wikipedia (TLS 1.3 and 1.2), Google, Let's Encrypt
       (first run failed on a long response header; fixed and confirmed on
       Windows 98 SE in the second run: 10/10 tests passing)
-- [ ] Cloudflare-fronted sites
+- [x] Cloudflare-fronted sites (P166, Windows 95, 2026-12-15): www.cloudflare.com,
+      developers.cloudflare.com, one.one.one.one and https://1.1.1.1/ (a
+      certificate for an IP address) all work; full handshakes ~0.6-0.8 s
 - [x] badssl.com negative tests behave on Win9x (expired, wrong host, untrusted)
-- [ ] Profile the slower Wikipedia/Let's Encrypt handshakes on the
-      Pentium 166 (likely certificate-chain verification, e.g. P-384 or RSA
-      signatures) and tune `WOLFSSL_SP_*` if worthwhile. Tools ready:
-      `W9XBENCH`, `W9XGET -v` time breakdown, `PHASE3.BAT`
+- [x] Profiled on the Pentium 166 (Windows 95, `PHASE3.BAT`, 2026-12-15).
+      Full handshakes are ~97% CPU: network wait is only ~30-40 ms. Costs per
+      operation: X25519 123 ms, ECDSA P-256 check 73 ms, P-384 251 ms,
+      RSA-2048 42 ms, RSA-4096 191 ms. Handshake CPU time per site: Google
+      400 ms, Cloudflare 485, Microsoft 575, one.one.one.one 660, GitHub
+      740, Wikipedia and letsencrypt.org 1120 (Let's Encrypt ECDSA chains,
+      i.e. P-384 checks). `WOLFSSL_SP_4096` gave nothing (RSA-4096 196 vs
+      191 ms), so it stays off. Session resumption and keep-alive remain
+      the big wins (~180 ms resumed, ~35 ms reused).
+- [ ] Possible: skip re-checking the signature on an intermediate
+      certificate that is byte-for-byte one already verified in this
+      process (wolfSSL caches chain CAs but still re-verifies them: repeat
+      handshakes to Wikipedia cost the same as the first). Could save
+      ~250 ms per Let's Encrypt ECDSA handshake; needs a careful design
 - [x] TLS session resumption (TLS 1.3 tickets, TLS 1.2 tickets / session
       IDs), so W9XPROXY and apps skip repeat handshakes; native tests pass
 - [x] Measured on the Pentium 166 against Wikipedia: full handshakes avg
@@ -36,7 +48,9 @@
 - [x] Confirmed on the P166: `W9XGET --bench 5` resumed handshakes 2-5
       (avg 180 ms vs 1552 ms full); W9XPROXY logs `https-resumed` after its
       idle connections expire (en.wikipedia.org connect 216 ms vs 1541 ms)
-- [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence)
+- [ ] Entropy behaviour under each emulator (jitter credit, CryptoAPI presence).
+      86Box P166 / Windows 95: cold start 591 bits in 466 ms, warm 57 ms.
+      Still to try: a CPU without a timestamp counter (Cyrix 6x86)
 - [ ] MinGW build checked with `check-imports` (CI job added, experimental)
       and run on Win9x
 
