@@ -3,21 +3,6 @@
 All notable changes to Win9XTLS. Versions follow [semantic versioning](https://semver.org/);
 `W9XTLS_ABI_VERSION` tracks the binary interface of `W9XTLS.DLL` separately.
 
-## Unreleased
-
-### Added
-- `W9XGET -v` splits connection setup into DNS, TCP and TLS time, and TLS
-  time into CPU and network wait (also per handshake with `--bench`), and
-  shows how long start-up entropy gathering took.
-- `W9XBENCH.EXE` (`make TARGET=watcom bench`): times the public-key
-  operations a handshake can need, with the shipped wolfSSL settings.
-- `tests/win9x/PHASE3.BAT`: profiling run for slow CPUs.
-- CI: experimental MinGW-w64 build with the Windows 9x import check.
-
-### Changed
-- Short intervals are timed with `QueryPerformanceCounter`: `GetTickCount`
-  only moves in ~55 ms steps on Windows 9x.
-
 ## 0.5.0 - 2026-12-15
 
 First public release.
@@ -34,6 +19,17 @@ First public release.
   `Accept-Encoding` gets the raw body. Uses miniz 3.1.2 (MIT, decompression
   only, about 17 KB in the DLL).
 - Fuzz target for the gzip decoder; 22 decoder tests.
+- `W9XGET -v` splits connection setup into DNS, TCP and TLS time, and TLS
+  time into CPU and network wait (also per handshake with `--bench`), and
+  shows how long start-up entropy gathering took.
+- `W9XBENCH.EXE` (`make TARGET=watcom bench`): times the public-key
+  operations a handshake can need, with the shipped wolfSSL settings.
+- `tests/win9x/PHASE3.BAT`: profiling run for slow CPUs.
+- CI: experimental MinGW-w64 build with the Windows 9x import check.
+
+### Changed
+- Short intervals are timed with `QueryPerformanceCounter`: `GetTickCount`
+  only moves in ~55 ms steps on Windows 9x.
 
 ## 0.4.0 - 2026-12-14
 
