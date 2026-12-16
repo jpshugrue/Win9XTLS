@@ -35,7 +35,7 @@ speed and for the RDTSC timer used in entropy gathering.
 wolfSSL is a git submodule, so clone with `--recursive`:
 
 ```sh
-git clone --recursive https://github.com/jpshugrue/TLS-for-Win9X.git Win9XTLS
+git clone --recursive https://github.com/jpshugrue/Win9XTLS.git Win9XTLS
 cd Win9XTLS
 make test                         # unit tests (no network needed)
 make                              # native build: build/posix/w9xget
@@ -47,7 +47,7 @@ build/posix/w9xget -v https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
 If you cloned without `--recursive`, or used GitHub's "Download ZIP" (which
 leaves submodules out), run `scripts/fetch_wolfssl.sh`: it fetches exactly
 the wolfSSL version this repository pins. Ready-built Windows 9x binaries
-are attached to each [release](https://github.com/jpshugrue/TLS-for-Win9X/releases).
+are attached to each [release](https://github.com/jpshugrue/Win9XTLS/releases).
 
 Needs: a C compiler, GNU make, Python 3 and OpenSSL (for the local test
 servers); Go is optional (one extra TLS test server).
