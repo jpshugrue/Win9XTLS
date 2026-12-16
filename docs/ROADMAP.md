@@ -58,7 +58,14 @@
       2026-12-16): W9XGET and W9XPROXY build and use only functions Windows
       9x has. Leftover: wolfSSL's headers warn about an implicit `vsnprintf`
       declaration under MinGW (harmless, to tidy up)
-- [ ] MinGW build run on Win9x
+- [x] MinGW build run on Windows 95 (P166, 2026-12-15): W9XGET fetches
+      Wikipedia over TLS 1.3. Surprise: its handshake needs 498 ms of CPU
+      against 1126 ms for the Open Watcom build (686 ms vs 1428 ms in all),
+      so GCC's code is ~2.3x faster for the big-number maths
+- [ ] Next: decide whether release binaries should be built with MinGW-w64.
+      Needs RUNTESTS, W9XBENCH and the proxy tests on the MinGW build, a
+      MinGW build of W9XTLS.DLL (exports, `__stdcall` names, VB/Delphi
+      loading) and a look at its MSVCRT.DLL use on a clean Windows 95
 
 ## 0.3: W9XPROXY
 - [x] HTTP-to-HTTPS upgrading proxy for unmodified programs: link, redirect
