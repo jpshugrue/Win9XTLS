@@ -9,6 +9,8 @@
 #   make TARGET=watcom        Windows 9x build with Open Watcom v2 (owcc)
 #   make TARGET=mingw         Windows 9x build with i686-w64-mingw32-gcc
 #   make TARGET=watcom check-imports   verify the .exe only uses Win9x APIs
+#   make TARGET=watcom dll    W9XTLS.DLL and its test program (also mingw)
+#   make TARGET=watcom bench  W9XBENCH and the fast RSA-4096 variants (also mingw)
 #   make c89check             compile portable sources as strict C89
 #   make cas                  regenerate src/ca_bundle_data.c
 #
@@ -135,14 +137,25 @@ $(OBJ)/%.$(OBJEXT): %.c
 	@$(if $(Q),echo "  CC      $<")
 	$(Q)$(CC) $(CFLAGS) $(INCLUDES) $(DEFINES) -c -o $@ $<
 
-# ---- W9XTLS.DLL (Open Watcom only) ------------------------------------------
+# ---- W9XTLS.DLL --------------------------------------------------------------
 # Exports plain names (w9xtls_connect, ...) for the __stdcall functions; the
-# import library maps the decorated C symbols (_w9xtls_connect@16) to them.
+# import library maps the decorated C symbols (_w9xtls_connect@16) to them,
+# so C programs, Visual Basic and Delphi all find the same names.
 DLL_OUT    := $(OUT)/dll
-DLL_OBJ    := $(patsubst %.c,$(OUT)/objdll/%.$(OBJEXT),$(ALL_LIB_SRC))
 DLL_FILE   := $(DLL_OUT)/w9xtls.dll
-DLL_IMPLIB := $(DLL_OUT)/w9xtls_dll.lib
 DLL_TEST   := $(DLL_OUT)/w9xdllt$(EXE)
+
+# One generator run writes all three files (no grouped targets: macOS ships
+# GNU make 3.81).
+$(DLL_OUT)/w9xtls_exports.lnk: include/w9xtls.h scripts/dll_exports.py
+	$(Q)python3 scripts/dll_exports.py gen $(DLL_OUT)
+$(DLL_OUT)/w9xtls_implib.lbc $(DLL_OUT)/W9XTLS.DEF: $(DLL_OUT)/w9xtls_exports.lnk
+	@:
+
+ifeq ($(TARGET),watcom)
+# Open Watcom: the sources compiled again for a DLL target (-bnt_dll).
+DLL_OBJ    := $(patsubst %.c,$(OUT)/objdll/%.$(OBJEXT),$(ALL_LIB_SRC))
+DLL_IMPLIB := $(DLL_OUT)/w9xtls_dll.lib
 
 $(DLL_OBJ): config/user_settings.h
 $(patsubst %.c,$(OUT)/objdll/%.$(OBJEXT),$(LIB_SRC) $(PLAT_SRC)): $(wildcard include/*.h src/*.h)
@@ -151,13 +164,6 @@ $(OUT)/objdll/%.$(OBJEXT): %.c
 	@mkdir -p $(dir $@)
 	@$(if $(Q),echo "  CC(dll) $<")
 	$(Q)$(CC) $(DLL_CFLAGS) $(INCLUDES) $(DEFINES) -c -o $@ $<
-
-# One generator run writes all three files (no grouped targets: macOS ships
-# GNU make 3.81).
-$(DLL_OUT)/w9xtls_exports.lnk: include/w9xtls.h scripts/dll_exports.py
-	$(Q)python3 scripts/dll_exports.py gen $(DLL_OUT)
-$(DLL_OUT)/w9xtls_implib.lbc $(DLL_OUT)/W9XTLS.DEF: $(DLL_OUT)/w9xtls_exports.lnk
-	@:
 
 $(DLL_FILE): $(DLL_OBJ) $(DLL_OUT)/w9xtls_exports.lnk
 	@$(if $(Q),echo "  LINK    $@")
@@ -171,13 +177,41 @@ $(DLL_TEST): tests/win9x/dlltest.c $(DLL_IMPLIB) include/w9xtls.h
 	@$(if $(Q),echo "  LINK    $@")
 	$(Q)$(CC) $(CFLAGS) -Iinclude -o $@ tests/win9x/dlltest.c $(DLL_IMPLIB) kernel32.lib
 
+else ifeq ($(TARGET),mingw)
+# MinGW-w64: the static library's objects need nothing different. W9XTLS.DEF
+# lists the decorated names (w9xtls_connect@16); --kill-at exports them
+# without the @16, and dlltool -k builds the matching import library.
+DLL_OBJ    := $(LIB_OBJ)
+DLL_IMPLIB := $(DLL_OUT)/libw9xtls_dll.a
+DLLTOOL    := i686-w64-mingw32-dlltool
+
+# W9XTLS.DEF has CRLF line endings for Windows users; GNU ld and dlltool
+# get an LF copy.
+$(DLL_OUT)/w9xtls_mingw.def: $(DLL_OUT)/W9XTLS.DEF
+	$(Q)tr -d '\r' < $< > $@
+
+$(DLL_FILE): $(DLL_OBJ) $(DLL_OUT)/w9xtls_mingw.def
+	@$(if $(Q),echo "  LINK    $@")
+	$(Q)$(CC) $(CFLAGS) -shared -o $@ $(DLL_OBJ) $(DLL_OUT)/w9xtls_mingw.def \
+	    -Wl,--kill-at -static-libgcc -lws2_32 -ladvapi32 -luser32 -lkernel32
+
+$(DLL_IMPLIB): $(DLL_OUT)/w9xtls_mingw.def
+	@$(if $(Q),echo "  IMPLIB  $@")
+	$(Q)$(DLLTOOL) -k -d $(DLL_OUT)/w9xtls_mingw.def -D W9XTLS.DLL -l $@
+
+$(DLL_TEST): tests/win9x/dlltest.c $(DLL_IMPLIB) include/w9xtls.h
+	@$(if $(Q),echo "  LINK    $@")
+	$(Q)$(CC) $(CFLAGS) -Iinclude -o $@ tests/win9x/dlltest.c $(DLL_IMPLIB) \
+	    -static -static-libgcc -lkernel32
+endif
+
 dll: wolfssl-check
-ifeq ($(TARGET),watcom)
-	$(MAKE) TARGET=watcom $(DLL_FILE) $(DLL_IMPLIB) $(DLL_TEST)
+ifneq ($(filter watcom mingw,$(TARGET)),)
+	$(MAKE) TARGET=$(TARGET) $(DLL_FILE) $(DLL_IMPLIB) $(DLL_TEST)
 	python3 scripts/dll_exports.py check $(DLL_FILE)
 	python3 scripts/check_win9x_imports.py $(DLL_FILE) $(DLL_TEST)
 else
-	@echo "the DLL is built with Open Watcom: make TARGET=watcom dll"; exit 1
+	@echo "W9XTLS.DLL is a Windows build: make TARGET=watcom dll (or TARGET=mingw)"; exit 1
 endif
 
 $(LIBFILE): $(LIB_OBJ)
@@ -224,7 +258,7 @@ $(W9XGET4K): $(OBJ4K)/tools/w9xget.$(OBJEXT) $(LIB_OBJ4K)
 	$(Q)$(LINK)
 
 bench: wolfssl-check $(W9XBENCH) $(W9XB4K) $(W9XGET4K)
-ifeq ($(TARGET),watcom)
+ifneq ($(filter watcom mingw,$(TARGET)),)
 	python3 scripts/check_win9x_imports.py $(W9XBENCH) $(W9XB4K) $(W9XGET4K)
 endif
 

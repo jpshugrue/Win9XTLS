@@ -3,6 +3,20 @@
 All notable changes to Win9XTLS. Versions follow [semantic versioning](https://semver.org/);
 `W9XTLS_ABI_VERSION` tracks the binary interface of `W9XTLS.DLL` separately.
 
+## Unreleased
+
+### Added
+- MinGW-w64 builds of `W9XTLS.DLL` and its test program
+  (`make TARGET=mingw dll`) and of W9XBENCH (`make TARGET=mingw bench`).
+- CI: the MinGW job builds everything, lists the `MSVCRT.DLL` functions
+  each program uses and publishes a CD image for 86Box.
+- The import check notes when a program needs `MSVCRT.DLL`, which early
+  Windows 95 installs lack.
+
+### Changed
+- American spelling throughout; two messages changed: "library not
+  initialized", "invalid or unsynchronized time server reply".
+
 ## 0.5.0 - 2026-12-15
 
 First public release.

@@ -13,6 +13,7 @@ and flags:
            which are mostly unimplemented stubs on Windows 9x; and functions
            added in Windows 98, which are missing on Windows 95.
   NOTE     WS2_32.DLL: Windows 95 needs the free Winsock 2 update.
+           MSVCRT.DLL (MinGW builds): missing from early Windows 95 installs.
 
 It is a denylist, so passing it is necessary but not sufficient: always run
 the result on Windows 9x (86Box/UTM) too. Pure standard library.
@@ -186,6 +187,9 @@ def check(path):
             errors.append("%s: DLL not present on Windows 9x" % dll)
         if dll == "ws2_32.dll":
             notes.append("ws2_32.dll: Windows 95 needs the Winsock 2 update")
+        if dll == "msvcrt.dll":
+            notes.append("msvcrt.dll: not in early Windows 95 installs (it came "
+                         "with later releases and with applications such as IE 4)")
         bad = BAD_FUNCS.get(dll, set())
         w95 = WIN95_MISSING.get(dll, set())
         for fn in funcs:

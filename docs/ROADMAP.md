@@ -62,7 +62,8 @@
       Wikipedia over TLS 1.3. Surprise: its handshake needs 498 ms of CPU
       against 1126 ms for the Open Watcom build (686 ms vs 1428 ms in all),
       so GCC's code is ~2.3x faster for the big-number math
-- [ ] Next: decide whether release binaries should be built with MinGW-w64.
+- [ ] Next: decide whether release binaries should be built with MinGW-w64
+      (in progress: CI now builds the DLL, W9XBENCH and a CD image).
       Needs RUNTESTS, W9XBENCH and the proxy tests on the MinGW build, a
       MinGW build of W9XTLS.DLL (exports, `__stdcall` names, VB/Delphi
       loading) and a look at its MSVCRT.DLL use on a clean Windows 95

@@ -81,8 +81,8 @@ def main():
                              ("msvcrt.dll", ["printf"])])
     if errs or warns:
         print("FAIL clean image flagged:", errs, warns); fails += 1
-    if notes != ["ws2_32.dll: Windows 95 needs the Winsock 2 update"]:
-        print("FAIL Winsock 2 note:", notes); fails += 1
+    if [n.split(":")[0] for n in notes] != ["msvcrt.dll", "ws2_32.dll"]:
+        print("FAIL Winsock 2 / MSVCRT notes:", notes); fails += 1
     if imps.get("ws2_32.dll") != ["socket", "#23"]:
         print("FAIL import parsing:", imps); fails += 1
 

@@ -6,10 +6,11 @@
 #  fuzz:    the HTTP, PEM, SNTP and URL parsers under libFuzzer + ASan/UBSan.
 #  watcom:  Open Watcom cross-build of W9XGET, W9XPROXY, W9XBENCH and
 #           W9XTLS.DLL, with the Windows 9x import and DLL export checks.
-#  mingw:   experimental MinGW-w64 (i686) cross-build plus the Windows 9x
-#           import check. Allowed to fail and not needed for a release:
-#           Watcom is the supported compiler; this shows whether MinGW
-#           builds still avoid APIs that Windows 9x lacks.
+#  mingw:   experimental MinGW-w64 (i686) cross-build of the same programs
+#           and W9XTLS.DLL, with the import and export checks, the list of
+#           MSVCRT.DLL functions used and a CD image for 86Box. Allowed to
+#           fail and not needed for a release while Watcom is the supported
+#           compiler (GCC's code runs the handshake maths ~2.3x faster).
 #  release: on a v* tag, attach the binaries, checksums and a complete
 #           source archive (including the pinned wolfSSL) to a GitHub release.
 name: CI
@@ -138,18 +139,39 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Install MinGW-w64
-        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686
+      - name: Install MinGW-w64 and xorriso
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686 xorriso
+      - name: Compiler version
+        run: i686-w64-mingw32-gcc --version | head -1
       - name: Build tools and library
         run: make TARGET=mingw -j4
       - name: Windows 9x import check
         run: make TARGET=mingw check-imports
+      - name: Build W9XTLS.DLL (checks exports and imports)
+        run: make TARGET=mingw dll
+      - name: Build W9XBENCH and the fast RSA-4096 variants
+        run: make TARGET=mingw bench -j4
+      - name: Everything the programs take from MSVCRT.DLL
+        run: |
+          for f in build/mingw/*.exe build/mingw/dll/*.dll build/mingw/dll/*.exe; do
+            echo "== $f"
+            i686-w64-mingw32-objdump -p "$f" | awk '
+              /DLL Name:/ { dll = tolower($3) }
+              dll == "msvcrt.dll" && NF == 3 && $1 ~ /^[0-9a-f]+$/ && $2 ~ /^[0-9]+$/ { print $3 }' |
+              sort | tr '\n' ' '
+            echo
+          done
+      - name: CD image for 86Box
+        run: sh scripts/make_transfer_iso.sh build/mingw
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: win9xtls-mingw
           path: |
             build/mingw/*.exe
+            build/mingw/dll/*.dll
+            build/mingw/dll/*.exe
+            build/mingw/W9XTLS.iso
           if-no-files-found: ignore
 
   release:

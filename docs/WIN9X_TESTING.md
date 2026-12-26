@@ -40,12 +40,24 @@ Watcom version. Run `ls $WATCOM` and pick the folder that contains `owcc`.
 ```sh
 brew install mingw-w64
 make TARGET=mingw && make TARGET=mingw check-imports
+make TARGET=mingw dll && make TARGET=mingw bench
 ```
 
-Modern MinGW-w64 can pull in MSVCRT functions that Windows 9x doesn't have,
-and `libwinpthread` (XP and later). The Makefile avoids the known traps
-(`-D__USE_MINGW_ANSI_STDIO=0`, static libgcc, no threads), and
-`check-imports` flags anything that slips through.
+GitHub's CI builds all of this on every push (job "MinGW-w64 build for
+Windows 9x"), so you don't need MinGW locally: download the
+**win9xtls-mingw** artifact from the run's Summary page. It contains the
+programs, `dll/W9XTLS.DLL` with its test program, and `W9XTLS.iso`, a CD
+image ready for 86Box.
+
+GCC's code runs the handshake maths about 2.3x faster than Open Watcom's
+(498 ms vs 1126 ms of CPU per Wikipedia handshake on a Pentium 166). The
+cost: MinGW programs need `MSVCRT.DLL`, which early Windows 95 installs
+lack (it came with later releases and applications such as IE 4); the
+Watcom build links its C runtime in. Modern MinGW-w64 can also pull in
+MSVCRT functions Windows 9x doesn't have, and `libwinpthread` (XP and
+later). The Makefile avoids the known traps (`-D__USE_MINGW_ANSI_STDIO=0`,
+static libgcc, no threads), and `check-imports` flags anything that slips
+through.
 
 ## 2. Emulator
 
