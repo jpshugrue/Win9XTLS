@@ -71,8 +71,9 @@
       P-384 251 -> 113, RSA-2048 42 -> 20, RSA-4096 191 -> 86;
       ChaCha20-Poly1305 850 -> 3584 KB/s. `WOLFSSL_SP_4096` still gains
       nothing. The MinGW programs need MSVCRT.DLL (present on OSR2, 98, ME)
-- [ ] Decide: MinGW-w64 as the release build (Watcom kept as a fallback
-      build for Windows 95 without MSVCRT.DLL)?
+- [x] Decided (2026-12-25): MinGW-w64 is the release build from 0.6; the
+      Open Watcom build ships alongside as `-win9x-watcom.zip` for Windows
+      95 without MSVCRT.DLL
       Needs RUNTESTS, W9XBENCH and the proxy tests on the MinGW build, a
       MinGW build of W9XTLS.DLL (exports, `__stdcall` names, VB/Delphi
       loading) and a look at its MSVCRT.DLL use on a clean Windows 95

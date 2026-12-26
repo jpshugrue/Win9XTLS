@@ -24,7 +24,7 @@ Windows 9x is missing:
 |---|---|---|
 | Windows 98 / 98 SE | yes | primary test target |
 | Windows ME | yes | same Windows 9x core and system DLLs as 98 |
-| Windows 95 (OSR2 or later recommended) | yes, with the **Winsock 2 update** | stock Windows 95 has only Winsock 1.1; install Microsoft's free "Windows Sockets 2 for Windows 95" update first. CryptoAPI arrives with IE 3.02+ or OSR2; without it the entropy pool uses its other sources |
+| Windows 95 (OSR2 or later recommended) | yes, with the **Winsock 2 update** | stock Windows 95 has only Winsock 1.1; install Microsoft's free "Windows Sockets 2 for Windows 95" update first. CryptoAPI arrives with IE 3.02+ or OSR2; without it the entropy pool uses its other sources. The standard download also needs `MSVCRT.DLL`, which most Windows 95 systems have; if not, use the Watcom download (see below) |
 | Windows NT 4.0 / 2000 / XP | probably | same Win32 API; not a goal, but nothing NT-only is used |
 
 CPU: a 486 or newer works. A Pentium or later is strongly recommended, for
@@ -46,8 +46,19 @@ build/posix/w9xget -v https://en.wikipedia.org/w/rest.php/v1/page/Earth/bare
 
 If you cloned without `--recursive`, or used GitHub's "Download ZIP" (which
 leaves submodules out), run `scripts/fetch_wolfssl.sh`: it fetches exactly
-the wolfSSL version this repository pins. Ready-built Windows 9x binaries
-are attached to each [release](https://github.com/jpshugrue/Win9XTLS/releases).
+the wolfSSL version this repository pins.
+
+Ready-built Windows 9x binaries are attached to each
+[release](https://github.com/jpshugrue/Win9XTLS/releases), in two builds of
+the same code:
+
+- `win9xtls-<version>-win9x.zip`: built with MinGW-w64 (GCC). Use this one:
+  its handshakes take about half the CPU time. It needs `MSVCRT.DLL`, which
+  Windows 98 and ME include and most Windows 95 systems have (it came with
+  later Windows 95 releases and with programs such as Internet Explorer 4).
+- `win9xtls-<version>-win9x-watcom.zip`: built with Open Watcom, which links
+  its C runtime in, so it runs without `MSVCRT.DLL`. Use it if the programs
+  above report that `MSVCRT.DLL` is missing.
 
 Needs: a C compiler, GNU make, Python 3 and OpenSSL (for the local test
 servers); Go is optional (one extra TLS test server).
@@ -55,15 +66,18 @@ servers); Go is optional (one extra TLS test server).
 ## Building for Windows 9x
 
 ```sh
-make TARGET=watcom                # Open Watcom v2 -> build/watcom/w9xget.exe
-make TARGET=watcom check-imports  # check the .exe imports only Win9x APIs
-make TARGET=watcom iso            # CD image to mount in 86Box / UTM
+make TARGET=mingw                 # MinGW-w64 -> build/mingw/w9xget.exe
+make TARGET=mingw check-imports   # check the .exe imports only Win9x APIs
+make TARGET=mingw dll             # W9XTLS.DLL and its test program
+make TARGET=mingw iso             # CD image to mount in 86Box / UTM
 ```
 
-`make TARGET=mingw` works too, with `i686-w64-mingw32-gcc` (Homebrew's
-`mingw-w64` package). Open Watcom is the main toolchain because its runtime
-is known to work on Windows 9x. See [docs/WIN9X_TESTING.md](docs/WIN9X_TESTING.md)
-for installing the toolchain on macOS and the emulator workflow.
+`TARGET=watcom` builds the same things with Open Watcom v2. Both are tested
+on Windows 95, 98 SE and ME. MinGW-w64 (`i686-w64-mingw32-gcc`, Homebrew's
+`mingw-w64` package) is the release build because GCC's code runs the
+handshake math about twice as fast; the Watcom build doesn't need
+`MSVCRT.DLL`. See [docs/WIN9X_TESTING.md](docs/WIN9X_TESTING.md) for
+installing the toolchains on macOS and the emulator workflow.
 
 On Windows 9x:
 
@@ -154,13 +168,13 @@ docs/                   design, Windows 9x testing workflow, roadmap
 
 Two ways in:
 
-- **W9XTLS.DLL** (`make TARGET=watcom dll`, output in `build/watcom/dll/`):
+- **W9XTLS.DLL** (`make TARGET=mingw dll` or `TARGET=watcom`, output in
+  `build/<target>/dll/`):
   one file to ship next to your .exe. Its functions use `__stdcall` and
   are exported under their plain names, so any Win32 language can call it:
-  - **C/C++**: include `w9xtls.h` and link `w9xtls_dll.lib` (Open Watcom).
-    For other compilers, make an import library from `W9XTLS.DEF`
-    (`lib /def:W9XTLS.DEF /machine:x86` for MSVC, `dlltool -k -d W9XTLS.DEF`
-    for MinGW).
+  - **C/C++**: include `w9xtls.h` and link `libw9xtls_dll.a` (MinGW) or
+    `w9xtls_dll.lib` (Open Watcom). For other compilers, make an import
+    library from `W9XTLS.DEF` (`lib /def:W9XTLS.DEF /machine:x86` for MSVC).
   - **Visual Basic 5/6**: add `bindings/W9XTLS.BAS` to the project.
   - **Delphi**: add `bindings/W9XTLS.PAS` to the uses clause.
 - **Static library**: link `build/<target>/w9xtls.lib` (Watcom) or
@@ -214,8 +228,6 @@ next fetch to the same site, so repeat calls skip the handshake entirely.
 - **Visual Basic and Delphi:** the declarations in `bindings/` are checked
   against the header by the test suite, but have not yet been compiled in
   real VB5/VB6 or Delphi projects. Reports welcome.
-- **MinGW** builds work natively but have not yet been run on Windows 9x;
-  Open Watcom is the tested toolchain.
 
 ## Security notes
 

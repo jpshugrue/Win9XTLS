@@ -4,14 +4,13 @@
 #  native32: the same tests built as 32-bit code, where long is 32 bits as
 #           on Win32 (catches overflows the 64-bit build hides).
 #  fuzz:    the HTTP, PEM, SNTP and URL parsers under libFuzzer + ASan/UBSan.
-#  watcom:  Open Watcom cross-build of W9XGET, W9XPROXY, W9XBENCH and
-#           W9XTLS.DLL, with the Windows 9x import and DLL export checks.
-#  mingw:   experimental MinGW-w64 (i686) cross-build of the same programs
-#           and W9XTLS.DLL, with the import and export checks, the list of
-#           MSVCRT.DLL functions used and a CD image for 86Box. Allowed to
-#           fail and not needed for a release while Watcom is the supported
-#           compiler (GCC's code runs the handshake maths ~2.3x faster).
-#  release: on a v* tag, attach the binaries, checksums and a complete
+#  mingw:   MinGW-w64 (i686) cross-build of W9XGET, W9XPROXY, W9XBENCH and
+#           W9XTLS.DLL: the main release build (GCC's code runs the handshake
+#           math ~2.2x faster). Import and export checks, the full import
+#           list, and a CD image for 86Box. Needs MSVCRT.DLL on the target.
+#  watcom:  Open Watcom cross-build of the same: the fallback release build,
+#           with the C runtime linked in (for Windows 95 without MSVCRT.DLL).
+#  release: on a v* tag, attach both binary zips, checksums and a complete
 #           source archive (including the pinned wolfSSL) to a GitHub release.
 name: CI
 
@@ -114,7 +113,7 @@ jobs:
         run: make TARGET=watcom bench -j4
       - name: Package
         run: |
-          d=dist/win9xtls-bin
+          d=dist/win9xtls-bin-watcom
           mkdir -p "$d/bindings"
           cp build/watcom/w9xget.exe "$d/W9XGET.EXE"
           cp build/watcom/w9xproxy.exe "$d/W9XPROXY.EXE"
@@ -128,13 +127,12 @@ jobs:
           cp tests/win9x/RUNTESTS.BAT README.md LICENSE CHANGELOG.md SECURITY.md "$d/"
       - uses: actions/upload-artifact@v4
         with:
-          name: win9xtls-bin
-          path: dist/win9xtls-bin
+          name: win9xtls-bin-watcom
+          path: dist/win9xtls-bin-watcom
 
   mingw:
-    name: MinGW-w64 build for Windows 9x (experimental)
+    name: MinGW-w64 build for Windows 9x
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -155,6 +153,24 @@ jobs:
         run: python3 scripts/list_imports.py build/mingw/*.exe build/mingw/dll/*.dll build/mingw/dll/*.exe
       - name: CD image for 86Box
         run: sh scripts/make_transfer_iso.sh build/mingw
+      - name: Package
+        run: |
+          d=dist/win9xtls-bin
+          mkdir -p "$d/bindings"
+          cp build/mingw/w9xget.exe "$d/W9XGET.EXE"
+          cp build/mingw/w9xproxy.exe "$d/W9XPROXY.EXE"
+          cp build/mingw/w9xbench.exe "$d/W9XBENCH.EXE"
+          cp build/mingw/libw9xtls.a "$d/libw9xtls.a"
+          cp build/mingw/dll/w9xtls.dll "$d/W9XTLS.DLL"
+          cp build/mingw/dll/w9xdllt.exe "$d/W9XDLLT.EXE"
+          cp build/mingw/dll/libw9xtls_dll.a build/mingw/dll/W9XTLS.DEF "$d/"
+          cp include/w9xtls.h "$d/"
+          cp bindings/W9XTLS.BAS bindings/W9XTLS.PAS "$d/bindings/"
+          cp tests/win9x/RUNTESTS.BAT README.md LICENSE CHANGELOG.md SECURITY.md "$d/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win9xtls-bin
+          path: dist/win9xtls-bin
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -169,7 +185,7 @@ jobs:
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [native, native32, fuzz, watcom]
+    needs: [native, native32, fuzz, mingw, watcom]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -181,16 +197,22 @@ jobs:
         with:
           name: win9xtls-bin
           path: win9xtls-bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: win9xtls-bin-watcom
+          path: win9xtls-bin-watcom
       - name: Archives and checksums
         run: |
           v="${GITHUB_REF_NAME}"
           bin="win9xtls-${v}-win9x.zip"
+          wat="win9xtls-${v}-win9x-watcom.zip"
           src="win9xtls-${v}-source-with-wolfssl.zip"
           (cd win9xtls-bin && zip -qr "../$bin" .)
+          (cd win9xtls-bin-watcom && zip -qr "../$wat" .)
           # GitHub's own source archives leave out submodules; this one has
           # the exact wolfSSL sources the binaries were built from (GPL).
           git ls-files --recurse-submodules | zip -q "$src" -@
-          sha256sum "$bin" "$src" > SHA256SUMS
+          sha256sum "$bin" "$wat" "$src" > SHA256SUMS
           cat SHA256SUMS
       - name: Create GitHub release
         env:
@@ -201,6 +223,8 @@ jobs:
             $0 ~ "^## " ver " " {on=1; next}
             on && /^## / {exit}
             on {print}' CHANGELOG.md)
-          gh release create "$v" --title "Win9XTLS ${v#v}" \
-            --notes "${notes:-See CHANGELOG.md}" \
-            "win9xtls-${v}-win9x.zip" "win9xtls-${v}-source-with-wolfssl.zip" SHA256SUMS
+          pick="**Which download?** \`win9xtls-${v}-win9x.zip\` (MinGW-w64 build, about twice as fast) needs MSVCRT.DLL: Windows 98 and ME include it, and most Windows 95 systems have it (it came with later Windows 95 releases and with programs such as Internet Explorer 4). If W9XGET says MSVCRT.DLL is missing, use \`win9xtls-${v}-win9x-watcom.zip\` (Open Watcom build, no MSVCRT.DLL needed)."
+          printf '%s\n\n%s\n' "$pick" "${notes:-See CHANGELOG.md}" > notes.md
+          gh release create "$v" --title "Win9XTLS ${v#v}" --notes-file notes.md \
+            "win9xtls-${v}-win9x.zip" "win9xtls-${v}-win9x-watcom.zip" \
+            "win9xtls-${v}-source-with-wolfssl.zip" SHA256SUMS

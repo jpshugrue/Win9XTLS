@@ -35,7 +35,7 @@ make TARGET=watcom check-imports
 The folder name for the host binaries depends on the host and on the Open
 Watcom version. Run `ls $WATCOM` and pick the folder that contains `owcc`.
 
-### Alternative: MinGW
+### MinGW-w64 (the release build)
 
 ```sh
 brew install mingw-w64

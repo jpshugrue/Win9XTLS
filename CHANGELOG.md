@@ -14,6 +14,12 @@ All notable changes to Win9XTLS. Versions follow [semantic versioning](https://s
   Windows 95 installs lack.
 
 ### Changed
+- Release binaries are built with MinGW-w64 (GCC): full handshakes take
+  about half the CPU time of the Open Watcom build (Wikipedia on a Pentium
+  166: 499 ms instead of 1126 ms) and bulk encryption is ~4x faster. These
+  need `MSVCRT.DLL`. Releases also include the Open Watcom build
+  (`-win9x-watcom.zip`), which doesn't.
+- CI: the MinGW job is required for releases.
 - American spelling throughout; two messages changed: "library not
   initialized", "invalid or unsynchronized time server reply".
 
