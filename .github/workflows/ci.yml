@@ -151,16 +151,8 @@ jobs:
         run: make TARGET=mingw dll
       - name: Build W9XBENCH and the fast RSA-4096 variants
         run: make TARGET=mingw bench -j4
-      - name: Everything the programs take from MSVCRT.DLL
-        run: |
-          for f in build/mingw/*.exe build/mingw/dll/*.dll build/mingw/dll/*.exe; do
-            echo "== $f"
-            i686-w64-mingw32-objdump -p "$f" | awk '
-              /DLL Name:/ { dll = tolower($3) }
-              dll == "msvcrt.dll" && NF == 3 && $1 ~ /^[0-9a-f]+$/ && $2 ~ /^[0-9]+$/ { print $3 }' |
-              sort | tr '\n' ' '
-            echo
-          done
+      - name: Everything the programs import (DLLs and functions)
+        run: python3 scripts/list_imports.py build/mingw/*.exe build/mingw/dll/*.dll build/mingw/dll/*.exe
       - name: CD image for 86Box
         run: sh scripts/make_transfer_iso.sh build/mingw
       - uses: actions/upload-artifact@v4
