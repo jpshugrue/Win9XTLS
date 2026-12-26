@@ -3,13 +3,16 @@
 All notable changes to Win9XTLS. Versions follow [semantic versioning](https://semver.org/);
 `W9XTLS_ABI_VERSION` tracks the binary interface of `W9XTLS.DLL` separately.
 
-## Unreleased
+## 0.6.0 - 2026-12-25
+
+About twice as fast: release binaries are now built with MinGW-w64.
 
 ### Added
 - MinGW-w64 builds of `W9XTLS.DLL` and its test program
   (`make TARGET=mingw dll`) and of W9XBENCH (`make TARGET=mingw bench`).
-- CI: the MinGW job builds everything, lists the `MSVCRT.DLL` functions
-  each program uses and publishes a CD image for 86Box.
+- CI: the MinGW job builds everything, lists every DLL function each
+  program imports (`scripts/list_imports.py`) and publishes a CD image for
+  86Box.
 - The import check notes when a program needs `MSVCRT.DLL`, which early
   Windows 95 installs lack.
 
