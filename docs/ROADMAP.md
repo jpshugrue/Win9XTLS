@@ -62,8 +62,17 @@
       Wikipedia over TLS 1.3. Surprise: its handshake needs 498 ms of CPU
       against 1126 ms for the Open Watcom build (686 ms vs 1428 ms in all),
       so GCC's code is ~2.3x faster for the big-number math
-- [ ] Next: decide whether release binaries should be built with MinGW-w64
-      (in progress: CI now builds the DLL, W9XBENCH and a CD image).
+- [x] Full MinGW-w64 build tested (2026-12-25): RUNTESTS 10/10 and W9XDLLT
+      22/22 on Windows 95 (OSR2, 4.00.1111), 98 SE and ME, so the MinGW
+      W9XTLS.DLL loads by plain name and through its import library. On
+      the Pentium 166 against the Watcom build: handshake CPU time
+      Wikipedia 1126 -> 499 ms, Google 400 -> 184, GitHub 743 -> 330;
+      resumed handshakes ~96 ms; X25519 123 -> 40 ms, P-256 73 -> 36,
+      P-384 251 -> 113, RSA-2048 42 -> 20, RSA-4096 191 -> 86;
+      ChaCha20-Poly1305 850 -> 3584 KB/s. `WOLFSSL_SP_4096` still gains
+      nothing. The MinGW programs need MSVCRT.DLL (present on OSR2, 98, ME)
+- [ ] Decide: MinGW-w64 as the release build (Watcom kept as a fallback
+      build for Windows 95 without MSVCRT.DLL)?
       Needs RUNTESTS, W9XBENCH and the proxy tests on the MinGW build, a
       MinGW build of W9XTLS.DLL (exports, `__stdcall` names, VB/Delphi
       loading) and a look at its MSVCRT.DLL use on a clean Windows 95
