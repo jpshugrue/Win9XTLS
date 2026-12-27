@@ -43,6 +43,12 @@ jobs:
       - name: End-to-end TLS tests
         if: runner.os == 'Linux'
         run: make tls-test
+      - name: Thread-safety tests (ThreadSanitizer)
+        if: runner.os == 'Linux'
+        run: |
+          # Newer kernels randomize memory more than TSan's layout allows.
+          sudo sysctl -w vm.mmap_rnd_bits=28 || true
+          make tsan-test
       - name: W9XPROXY tests
         if: runner.os == 'Linux'
         run: make proxy-test
@@ -117,6 +123,7 @@ jobs:
           mkdir -p "$d/bindings"
           cp build/watcom/w9xget.exe "$d/W9XGET.EXE"
           cp build/watcom/w9xproxy.exe "$d/W9XPROXY.EXE"
+          cp build/watcom/w9xptray.exe "$d/W9XPTRAY.EXE"
           cp build/watcom/w9xbench.exe "$d/W9XBENCH.EXE"
           cp build/watcom/w9xtls.lib "$d/w9xtls.lib"
           cp build/watcom/dll/w9xtls.dll "$d/W9XTLS.DLL"
@@ -159,6 +166,7 @@ jobs:
           mkdir -p "$d/bindings"
           cp build/mingw/w9xget.exe "$d/W9XGET.EXE"
           cp build/mingw/w9xproxy.exe "$d/W9XPROXY.EXE"
+          cp build/mingw/w9xptray.exe "$d/W9XPTRAY.EXE"
           cp build/mingw/w9xbench.exe "$d/W9XBENCH.EXE"
           cp build/mingw/libw9xtls.a "$d/libw9xtls.a"
           cp build/mingw/dll/w9xtls.dll "$d/W9XTLS.DLL"

@@ -42,11 +42,11 @@ ifeq ($(TARGET),posix)
   CC       ?= cc
   AR       ?= ar
   CFLAGS   ?= -O2 -g
-  CFLAGS   += -Wall -Wextra -Wno-unused-parameter
+  CFLAGS   += -Wall -Wextra -Wno-unused-parameter -pthread
   PLAT_SRC := src/platform_posix.c
   EXE      :=
   LIBFILE  := $(OUT)/libw9xtls.a
-  LDLIBS   :=
+  LDLIBS   := -pthread
   OBJEXT   := o
   ARCHIVE   = $(AR) rcs $@ $^
   LINK      = $(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
@@ -77,7 +77,9 @@ else ifeq ($(TARGET),watcom)
   CFLAGS   ?= -O2
   # -wcd=202: silence "defined but not referenced" for wolfSSL's static
   # inline helpers in headers (hundreds of lines of noise otherwise).
-  CFLAGS   += -bnt -march=i586 -std=c99 -Wall -fno-short-enum -Wc,-wcd=202
+  # -mthreads: the multithreaded C runtime (W9XPROXY runs a thread per
+  # browser connection, and wolfSSL's locks need it).
+  CFLAGS   += -bnt -mthreads -march=i586 -std=c99 -Wall -fno-short-enum -Wc,-wcd=202
   PLAT_SRC := src/platform_win32.c
   EXE      := .exe
   LIBFILE  := $(OUT)/w9xtls.lib
@@ -99,14 +101,25 @@ W9XGET      := $(OUT)/w9xget$(EXE)
 PROXY_OBJ   := $(OBJ)/tools/w9xproxy.$(OBJEXT)
 W9XPROXY    := $(OUT)/w9xproxy$(EXE)
 
-.PHONY: fuzz fuzz-smoke miniz-check bench
+# W9XPTRAY: the same proxy as a tray icon (Windows programs only).
+ifneq ($(filter watcom mingw,$(TARGET)),)
+  TRAY_OBJ := $(OBJ)/tools/w9xproxy_traymain.$(OBJEXT) $(OBJ)/tools/w9xproxy_tray.$(OBJEXT)
+  W9XPTRAY := $(OUT)/w9xptray$(EXE)
+  ifeq ($(TARGET),watcom)
+    TRAY_LINK = $(CC) $(subst -bnt ,-bnt_win ,$(CFLAGS)) -o $@ $^ $(LDLIBS) shell32.lib
+  else
+    TRAY_LINK = $(CC) $(CFLAGS) -mwindows -o $@ $^ $(LDLIBS) -lshell32
+  endif
+endif
+
+.PHONY: fuzz fuzz-smoke miniz-check bench tsan-test
 .PHONY: all lib tool dll test unit tls-test proxy-test c89check check-imports cas clean \
         wolfssl-check iso
 
-all: wolfssl-check $(W9XGET) $(W9XPROXY) $(LIBFILE)
+all: wolfssl-check $(W9XGET) $(W9XPROXY) $(W9XPTRAY) $(LIBFILE)
 
 lib: wolfssl-check $(LIBFILE)
-tool: wolfssl-check $(W9XGET) $(W9XPROXY)
+tool: wolfssl-check $(W9XGET) $(W9XPROXY) $(W9XPTRAY)
 
 wolfssl-check: miniz-check
 	@test -f $(WOLFSSL_DIR)/wolfssl/ssl.h || { \
@@ -128,8 +141,9 @@ endif
 # Header dependencies (kept simple: no compiler-generated .d files, since
 # Open Watcom's differ). Settings changes rebuild everything; our own
 # headers rebuild our own code.
-OWN_OBJ  := $(patsubst %.c,$(OBJ)/%.$(OBJEXT),$(LIB_SRC) $(PLAT_SRC)) $(TOOL_OBJ) $(PROXY_OBJ)
-$(LIB_OBJ) $(TOOL_OBJ) $(PROXY_OBJ): config/user_settings.h
+OWN_OBJ  := $(patsubst %.c,$(OBJ)/%.$(OBJEXT),$(LIB_SRC) $(PLAT_SRC)) $(TOOL_OBJ) $(PROXY_OBJ) $(TRAY_OBJ)
+$(LIB_OBJ) $(TOOL_OBJ) $(PROXY_OBJ) $(TRAY_OBJ): config/user_settings.h
+$(TRAY_OBJ): tools/w9xproxy_tray.h
 $(OWN_OBJ): $(wildcard include/*.h src/*.h)
 
 $(OBJ)/%.$(OBJEXT): %.c
@@ -225,6 +239,15 @@ $(W9XGET): $(TOOL_OBJ) $(LIB_OBJ)
 $(W9XPROXY): $(PROXY_OBJ) $(LIB_OBJ)
 	@$(if $(Q),echo "  LINK    $@")
 	$(Q)$(LINK)
+
+$(OBJ)/tools/w9xproxy_traymain.$(OBJEXT): tools/w9xproxy.c
+	@mkdir -p $(dir $@)
+	@$(if $(Q),echo "  CC      $< (tray)")
+	$(Q)$(CC) $(CFLAGS) $(INCLUDES) $(DEFINES) -DW9XPROXY_TRAY -c -o $@ $<
+
+$(W9XPTRAY): $(TRAY_OBJ) $(LIB_OBJ)
+	@$(if $(Q),echo "  LINK    $@")
+	$(Q)$(TRAY_LINK)
 
 # ---- Benchmarks (Phase 3 profiling) -----------------------------------------
 # w9xbench: times the handshake's crypto with the shipped configuration.
@@ -331,7 +354,21 @@ tls-test:
 	   build/posix/libw9xtls.a
 	$(CC) -O1 -g -Wall -Wextra -Iinclude -o build/posix/clock_test tests/clock_test.c \
 	   build/posix/libw9xtls.a
+	$(CC) -O1 -g -Wall -Wextra -pthread -Iinclude -o build/posix/thread_test \
+	   tests/thread_test.c build/posix/libw9xtls.a
 	sh tests/tls_local.sh build/posix/w9xget
+
+# The same end-to-end tests with everything built under ThreadSanitizer:
+# reports any data race between threads (thread_test, W9XPROXY's workers).
+TSAN_FLAGS ?= -O1 -g -fsanitize=thread
+tsan-test:
+	$(MAKE) TARGET=posix OUT=build/tsan CFLAGS="$(TSAN_FLAGS)" all
+	$(CC) $(TSAN_FLAGS) -pthread -Iinclude -o build/tsan/fetch_test tests/fetch_test.c \
+	   build/tsan/libw9xtls.a
+	$(CC) $(TSAN_FLAGS) -pthread -Iinclude -o build/tsan/thread_test tests/thread_test.c \
+	   build/tsan/libw9xtls.a
+	TSAN_OPTIONS="halt_on_error=1 exitcode=66" sh tests/tls_local.sh build/tsan/w9xget
+	TSAN_OPTIONS="halt_on_error=1 exitcode=66" python3 tests/test_proxy.py build/tsan/w9xproxy
 
 proxy-test:
 	$(MAKE) TARGET=posix tool
@@ -344,8 +381,8 @@ c89check:
 	     -Isrc -Iinclude -c -o /dev/null $$f || exit 1; \
 	done
 
-check-imports: $(W9XGET) $(W9XPROXY)
-	python3 scripts/check_win9x_imports.py $(W9XGET) $(W9XPROXY)
+check-imports: $(W9XGET) $(W9XPROXY) $(W9XPTRAY)
+	python3 scripts/check_win9x_imports.py $(W9XGET) $(W9XPROXY) $(W9XPTRAY)
 
 cas:
 	python3 scripts/ca_bundle.py generate

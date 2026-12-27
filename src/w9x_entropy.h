@@ -19,6 +19,11 @@ extern "C" {
 #define W9X_ENTROPY_MIN_BITS 256u
 #define W9X_SEEDFILE_LEN     64u
 
+/* Lock taken around every pool operation (NULL: none). Set by
+ * w9xtls_global_init so connections on several threads can seed at once. */
+struct w9xp_mutex;
+void     w9x_entropy_set_lock(struct w9xp_mutex *m);
+
 /* Reset the pool (tests only). */
 void     w9x_entropy_reset(void);
 

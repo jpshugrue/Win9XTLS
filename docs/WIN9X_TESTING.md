@@ -210,7 +210,17 @@ machine's folder.
    - `http://info.cern.ch/`: a site with no HTTPS; the log should say
      `fallback-http`
    - `http://expired.badssl.com/`: must show the **Certificate problem** page
-5. Note in the W9XPROXY window how long first and repeat requests take
+5. Parallel connections: open a page with many images, such as
+   `http://en.wikipedia.org/wiki/Windows_98`. The log should show requests
+   overlapping (several starting before others finish), the status page a
+   non-zero **Browser connections now** while it loads, and no more than
+   two `https` or `https-resumed` connections per site at a time.
+6. Tray mode: close W9XPROXY, then double-click `W9XPTRAY.EXE`. A padlock
+   appears next to the clock; its tooltip counts requests. Double-click it
+   for the status page, browse as before, then right-click: tick **Start
+   with Windows**, restart Windows and check the padlock comes back; untick
+   it again and use **Exit**.
+7. Note in the W9XPROXY window how long first and repeat requests take
    (`https` = new connection with a full handshake, `https-resumed` = new
    connection that resumed an earlier TLS session, `https-reused` = an idle
    connection reused with no handshake at all).

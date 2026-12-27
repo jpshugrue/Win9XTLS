@@ -13,6 +13,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -356,6 +357,70 @@ def main():
        "status page shows the clock correction", body.decode("latin-1")[-600:])
     stop(px)
     stop(sntp)
+
+    # --- Parallel browser connections ------------------------------------------
+    px = start(proxy_args("--https-port", str(P_TLS)), P_PROXY, "proxy_par.log")
+    slow = {}
+
+    def fetch_slow():
+        slow["r"] = get("http://localhost/slow3")
+        slow["t"] = time.time()
+
+    ts = threading.Thread(target=fetch_slow)
+    ts.start()
+    time.sleep(0.5)
+    t0 = time.time()
+    st, h, body, sl = get("http://localhost/hello")
+    t_fast = time.time() - t0
+    ok(st == 200 and t_fast < 2.0 and ts.is_alive(),
+       "a slow download doesn't hold up another request (%.2f s)" % t_fast, sl)
+    ts.join()
+    ok(slow["r"][0] == 200 and slow["r"][2] == b"x" * 15, "the slow download completes",
+       repr(slow["r"][3]))
+
+    # A fresh proxy (empty pool), so the burst has to open connections; the
+    # site's connection counter is read directly, not through the proxy.
+    stop(px)
+    px = start(proxy_args("--https-port", str(P_TLS)), P_PROXY, "proxy_par2.log")
+
+    def direct_conns():
+        import ssl
+        ctx = ssl.create_default_context(cafile=os.path.join(WORK, "ca.pem"))
+        with socket.create_connection(("127.0.0.1", P_TLS), 10) as raw:
+            with ctx.wrap_socket(raw, server_hostname="localhost") as tl:
+                tl.sendall(b"GET /conns HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                data = b""
+                while True:
+                    c = tl.recv(4096)
+                    if not c:
+                        break
+                    data += c
+        tail = data.partition(b"\r\n\r\n")[2]
+        return int(tail) if tail.isdigit() else -1
+
+    before = direct_conns()
+    results = [None] * 10
+
+    def fetch_one(i):
+        results[i] = get("http://localhost/big" if i % 3 == 0 else "http://localhost/hello")
+
+    workers = [threading.Thread(target=fetch_one, args=(i,)) for i in range(10)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    good = sum(1 for i, r in enumerate(results) if r and r[0] == 200 and
+               (r[2] == b"Win9XTLS says hello over TLS\n" if i % 3 else
+                len(r[2]) == 1 << 20 and
+                (want_big is None or hashlib.sha256(r[2]).hexdigest() == want_big)))
+    ok(good == 10, "10 parallel requests, all byte-exact (%d good)" % good)
+    after = direct_conns()
+    new = after - before - 1          # minus our own direct connection
+    ok(before >= 0 and 1 <= new <= 2,
+       "at most 2 connections to one site at once (%d opened for 10 requests)" % new)
+    st, h, body, sl = get("http://w9xproxy/")
+    ok(st == 200 and b"Browser connections now" in body, "status page shows browser connections")
+    stop(px)
 
     # --- --no-rewrite ----------------------------------------------------------
     px = start(proxy_args("--https-port", str(P_TLS), "--no-rewrite"), P_PROXY, "proxy_nr.log")

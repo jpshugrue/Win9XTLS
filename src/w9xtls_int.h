@@ -45,4 +45,9 @@ typedef struct {
 } w9xtls__timing;
 void          w9xtls__conn_timing(w9xtls_conn *c, w9xtls__timing *t);
 
+/* Free the calling thread's error-detail text. Threads that used the
+ * library and are about to exit call this (W9XPROXY does); otherwise each
+ * such thread leaves ~256 bytes behind. */
+void          w9xtls__thread_exit(void);
+
 #endif

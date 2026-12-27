@@ -105,6 +105,11 @@ proxy setting) reach today's HTTPS-only sites:
 W9XPROXY                      (leave the window open; -q for quiet)
 ```
 
+Or run **`W9XPTRAY.EXE`**, the same proxy without a window: a padlock icon
+next to the clock. Double-click it for the status page; right-click for
+**Start with Windows** and **Exit**. It takes the same options (logging
+only with `--log FILE`).
+
 Then in Internet Explorer: **Tools → Internet Options → Connections → LAN
 Settings → Use a proxy server**, address `127.0.0.1`, port `8080`. Type
 addresses with **`http://`**.
@@ -117,6 +122,10 @@ addresses with **`http://`**.
 - **A bad certificate shows an error page.** It never silently downgrades
   to plain HTTP. Sites with no HTTPS at all (port 443 closed) fall back to
   plain HTTP unless you pass `--no-fallback`.
+- **Several browser connections are served at once** (up to 16), so a slow
+  site or a big download doesn't hold up the rest of the page. To keep slow
+  PCs quick, at most 2 connections per site are open at a time; further
+  requests wait for one of them and reuse it.
 - **Connections are reused** (up to 8 idle), so a page with many images
   costs one handshake rather than one per image.
 - **New connections to a site already visited resume the TLS session**
@@ -135,8 +144,6 @@ Limits:
 - **Fixing the encryption doesn't make modern pages render.** Many sites
   need JavaScript and CSS that 1999-era browsers lack, so expect simple and
   text-oriented sites to work best.
-- **Requests are handled one at a time**, because wolfSSL is built
-  single-threaded for 9x.
 - **Sites behind strict bot protection may refuse it.** Akamai-protected
   sites (for example text.npr.org and lite.cnn.com) answer "Access Denied"
   even with a modern User-Agent, because they recognize the TLS handshake
@@ -209,8 +216,11 @@ next fetch to the same site, so repeat calls skip the handshake entirely.
   `w9xtls_global_init()`. Never ship a seed file with your program: every
   copy would start from the same random state. (The library refuses to
   start without enough entropy, so a missing file is fine.)
-- **One thread at a time.** wolfSSL is built single-threaded for Windows
-  9x. If your program uses several threads, serialize every call yourself.
+- **Threads:** different connections may be used from different threads at
+  once, sharing one context (its session cache and keep-alive pool are
+  locked). Use each connection from one thread at a time, call
+  `w9xtls_global_init`/`cleanup` from one thread, and finish setting up a
+  context (adding CAs, options) before other threads use it.
 - **Init and cleanup are counted**, so an add-in and its host (or two
   libraries) can each call `w9xtls_global_init()` / `w9xtls_global_cleanup()`.
 - **The clock matters.** Certificate checks fail if the PC's date is wrong,

@@ -2,7 +2,7 @@
  * w9xtls.h -- modern TLS (1.2 / 1.3) client for Windows 95/98/ME.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * A small, blocking, single-threaded API over wolfSSL:
+ * A small, blocking API over wolfSSL:
  *
  *     w9xtls_global_init("W9XTLS.RND");
  *     ctx  = w9xtls_ctx_new(NULL);              -- built-in root CAs
@@ -21,10 +21,13 @@
  * programs link with the import library (w9xtls_dll.lib for Open Watcom;
  * W9XTLS.DEF builds one for other compilers) or the static w9xtls.lib.
  *
- * Threads: wolfSSL is built single-threaded for Windows 9x, and the
- * library keeps process-wide state (the entropy pool, the error detail).
- * Call it from one thread at a time; a program that uses it from several
- * threads must serialize every call itself (e.g. one critical section).
+ * Threads: different connections may be used from different threads at
+ * the same time, also through one shared context (its session cache and
+ * keep-alive pool are locked, as is wolfSSL's shared state). Rules: use
+ * each connection from one thread at a time; call w9xtls_global_init and
+ * w9xtls_global_cleanup from one thread, while no other is using the
+ * library; finish setting up a context (CAs, options, keep-alive) before
+ * other threads use it. w9xtls_last_error_detail() is per thread.
  */
 #ifndef W9XTLS_H
 #define W9XTLS_H

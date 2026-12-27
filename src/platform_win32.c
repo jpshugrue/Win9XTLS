@@ -18,6 +18,8 @@
 #include <windows.h>
 #include <string.h>
 #include <time.h>
+#include <stdlib.h>
+#include <process.h>        /* _beginthreadex: C runtime per-thread setup */
 
 #include "w9x_platform.h"
 #include "w9x_entropy.h"
@@ -589,4 +591,79 @@ int w9xp_exe_dir(char *buf, unsigned cap)
     if (strlen(path) + 1 > cap) return -1;
     strcpy(buf, path);
     return 0;
+}
+
+/* ---- Threads and locks --------------------------------------------------
+ * CRITICAL_SECTIONs are recursive and exist on Windows 95. Threads start
+ * through _beginthreadex so the C runtime sets up its per-thread data. */
+struct w9xp_mutex { CRITICAL_SECTION cs; };
+
+w9xp_mutex *w9xp_mutex_new(void)
+{
+    w9xp_mutex *m = (w9xp_mutex *)malloc(sizeof(*m));
+    if (m != NULL) InitializeCriticalSection(&m->cs);
+    return m;
+}
+
+void w9xp_mutex_free(w9xp_mutex *m)
+{
+    if (m == NULL) return;
+    DeleteCriticalSection(&m->cs);
+    free(m);
+}
+
+void w9xp_mutex_lock(w9xp_mutex *m)   { if (m) EnterCriticalSection(&m->cs); }
+void w9xp_mutex_unlock(w9xp_mutex *m) { if (m) LeaveCriticalSection(&m->cs); }
+
+void w9xp_sleep_ms(unsigned long ms) { Sleep((DWORD)ms); }
+
+struct thread_start { void (*fn)(void *); void *arg; };
+
+static unsigned __stdcall thread_main(void *p)
+{
+    struct thread_start ts = *(struct thread_start *)p;
+    free(p);
+    ts.fn(ts.arg);
+    return 0;
+}
+
+int w9xp_thread_start(void (*fn)(void *arg), void *arg)
+{
+    unsigned id;
+    unsigned long h;
+    struct thread_start *ts = (struct thread_start *)malloc(sizeof(*ts));
+    if (ts == NULL) return -1;
+    ts->fn = fn; ts->arg = arg;
+    h = (unsigned long)_beginthreadex(NULL, 0, thread_main, ts, 0, &id);
+    if (h == 0) { free(ts); return -1; }
+    CloseHandle((HANDLE)h);              /* detached: nobody waits for it   */
+    return 0;
+}
+
+static DWORD g_tls_index = 0xFFFFFFFFUL;   /* TLS_OUT_OF_INDEXES */
+
+int w9xp_tls_init(void)
+{
+    if (g_tls_index != 0xFFFFFFFFUL) return 0;
+    g_tls_index = TlsAlloc();
+    return g_tls_index == 0xFFFFFFFFUL ? -1 : 0;
+}
+
+void w9xp_tls_cleanup(void)
+{
+    if (g_tls_index == 0xFFFFFFFFUL) return;
+    free(TlsGetValue(g_tls_index));      /* the calling thread's buffer;
+                                            other threads' are left behind */
+    TlsFree(g_tls_index);
+    g_tls_index = 0xFFFFFFFFUL;
+}
+
+void *w9xp_tls_get(void)
+{
+    return g_tls_index == 0xFFFFFFFFUL ? NULL : TlsGetValue(g_tls_index);
+}
+
+int w9xp_tls_set(void *p)
+{
+    return g_tls_index != 0xFFFFFFFFUL && TlsSetValue(g_tls_index, p) ? 0 : -1;
 }

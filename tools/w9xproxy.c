@@ -28,6 +28,11 @@
  *   --https-port N port used for upgraded connections (testing; default 443)
  *   --http-port N  port used when falling back to plain HTTP (testing; 80)
  *   --upgrade-localhost  treat "localhost" like a public name (testing)
+ *   --log FILE     append the request log to FILE instead of the console
+ *
+ * W9XPTRAY.EXE is the same proxy without a console window: an icon next to
+ * the clock with a menu (status page, start with Windows, exit). It takes
+ * the same options and logs nothing unless --log is given.
  *
  * Rules:
  *   http://name/...          (default port)  -> https://name/ over TLS
@@ -38,15 +43,21 @@
  *   closed) falls back to plain HTTP unless --no-fallback is given.
  *   http://w9xproxy/ shows a status page.
  *
- * Design: single-threaded and sequential (wolfSSL is built SINGLE_THREADED
- * for Windows 9x), with a small pool of idle upstream connections so a page
- * with many images reuses one TLS session instead of handshaking per image.
+ * Design: one thread per browser connection (up to MAX_CLIENTS at once), so
+ * a slow site or a big download doesn't hold up the rest of the page. A
+ * small pool of idle upstream connections lets requests reuse TLS sessions
+ * instead of handshaking per image, and at most MAX_PER_SITE upstream
+ * connections per site are open at once: a full handshake costs ~0.5 s of
+ * CPU on a Pentium, so starting several in parallel would only slow the
+ * page down. Requests beyond that wait for a connection to come free.
  */
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "w9xtls.h"
+#include "w9xtls_int.h"   /* w9xtls__thread_exit */
 #include "w9x_http.h"
 #include "w9x_platform.h"
 #include "w9x_entropy.h"
@@ -58,6 +69,9 @@
 #define POOL_IDLE_MS      60000UL
 #define CLIENT_TIMEOUT_MS 30000UL
 #define MAX_CA            8
+#define MAX_CLIENTS       16  /* browser connections served at once       */
+#define MAX_PER_SITE      2   /* upstream connections per site at once    */
+#define SITE_WAIT_MS      30000UL  /* wait for a free one, then open anyway */
 /* If the browser hangs up mid-download (IE 3 does this for images it cannot
  * display), keep reading up to this much so the upstream connection stays
  * reusable; a fresh TLS handshake costs over a second on a Pentium. */
@@ -78,11 +92,43 @@ static struct {
     const char    *user_agent;
     const char    *ca[MAX_CA];
     int            n_ca;
+    const char    *log;
 } cfg;
+
+#ifdef W9XPROXY_TRAY
+#include "w9xproxy_tray.h"
+#endif
+
+/* Startup problems: the console version prints them; the tray version has
+ * no console and shows a message box. */
+static void report(const char *fmt, ...)
+{
+    char buf[600];
+    va_list ap;
+    va_start(ap, fmt);
+    vsprintf(buf, fmt, ap);
+    va_end(ap);
+#ifdef W9XPROXY_TRAY
+    tray_message(buf);
+#else
+    fputs(buf, stderr);
+#endif
+}
 
 static w9xtls_ctx   *g_ctx;
 static unsigned long g_start_ms, g_requests, g_handshakes, g_resumed, g_reused, g_errors;
-static char          g_reqbuf[MAX_REQ_HEAD + 1];
+static int           g_active;      /* browser connections being served   */
+
+/* g_lock: statistics, g_active and the upstream pool; g_log_lock keeps each
+ * request's log lines together. */
+static w9xp_mutex   *g_lock, *g_log_lock;
+
+static void stat_add(unsigned long *counter)
+{
+    w9xp_mutex_lock(g_lock);
+    (*counter)++;
+    w9xp_mutex_unlock(g_lock);
+}
 
 /* ---------------------------------------------------------------------- */
 /* Small string helpers                                                   */
@@ -282,12 +328,48 @@ typedef struct {
 
 static upstream g_pool[POOL_SIZE];
 
-static void up_close(upstream *u)
+/* Upstream connections in use per site (not counting idle pooled ones). */
+#define SITE_SLOTS 32
+static struct { char key[300]; int busy; } g_sites[SITE_SLOTS];
+
+static int *site_busy(const char *key)   /* g_lock held; NULL if table full */
+{
+    int i, free_slot = -1;
+    for (i = 0; i < SITE_SLOTS; i++) {
+        if (g_sites[i].busy > 0 && strcmp(g_sites[i].key, key) == 0)
+            return &g_sites[i].busy;
+        if (g_sites[i].busy == 0 && free_slot < 0) free_slot = i;
+    }
+    if (free_slot < 0) return NULL;
+    strcpy(g_sites[free_slot].key, key);
+    return &g_sites[free_slot].busy;
+}
+
+static void site_release(const char *key)
+{
+    int *b;
+    if (key[0] == '\0') return;
+    w9xp_mutex_lock(g_lock);
+    b = site_busy(key);
+    if (b != NULL && *b > 0) (*b)--;
+    w9xp_mutex_unlock(g_lock);
+}
+
+static void up_close_raw(upstream *u)
 {
     if (u->tls) { if (u->t) w9xtls_close(u->t); }
     else if (u->s != W9XP_BAD_SOCK) w9xp_sock_close(u->s);
     memset(u, 0, sizeof(*u));
     u->s = W9XP_BAD_SOCK;
+}
+
+/* Close a connection a request was using (it counted against its site). */
+static void up_close(upstream *u)
+{
+    char key[300];
+    strcpy(key, u->key);
+    up_close_raw(u);
+    site_release(key);
 }
 
 static int up_alive(upstream *u)
@@ -318,8 +400,8 @@ static void make_key(char *key, int tls, const char *host, unsigned short port)
     sprintf(key, "%c:%.255s:%u", tls ? 's' : 'p', host, (unsigned)port);
 }
 
-/* Take a live idle connection for key out of the pool. */
-static int pool_take(const char *key, upstream *out)
+/* Take a live idle connection for key out of the pool (g_lock held). */
+static int pool_take_locked(const char *key, upstream *out)
 {
     int i;
     unsigned long now = w9xp_ticks_ms();
@@ -331,7 +413,7 @@ static int pool_take(const char *key, upstream *out)
         p->s = W9XP_BAD_SOCK;
         out->in_use = 0;
         if (now - out->idle_since > POOL_IDLE_MS || !up_alive(out)) {
-            up_close(out);
+            up_close_raw(out);
             continue;
         }
         return 1;
@@ -339,10 +421,46 @@ static int pool_take(const char *key, upstream *out)
     return 0;
 }
 
+/* Get a connection to key for a request: an idle pooled one (returns 1), or
+ * permission to open a new one (returns 0). Waits while MAX_PER_SITE
+ * connections to the site are busy, so the next request usually reuses
+ * one of them instead of paying for another handshake. */
+static int site_acquire(const char *key, upstream *out, int allow_pooled)
+{
+    unsigned long start = w9xp_ticks_ms();
+    for (;;) {
+        int *busy;
+        w9xp_mutex_lock(g_lock);
+        if (allow_pooled && pool_take_locked(key, out)) {
+            busy = site_busy(key);
+            if (busy) (*busy)++;
+            w9xp_mutex_unlock(g_lock);
+            return 1;
+        }
+        busy = site_busy(key);
+        if (busy == NULL || *busy < MAX_PER_SITE ||
+            w9xp_ticks_ms() - start > SITE_WAIT_MS) {
+            if (busy) (*busy)++;
+            w9xp_mutex_unlock(g_lock);
+            return 0;
+        }
+        w9xp_mutex_unlock(g_lock);
+        w9xp_sleep_ms(20);
+    }
+}
+
+/* Park a finished connection for reuse (it stops counting as busy). */
 static void pool_put(upstream *u)
 {
     int i, slot = -1;
     unsigned long oldest = 0, now = w9xp_ticks_ms();
+    upstream old;
+    int *busy;
+
+    old.in_use = 0;
+    w9xp_mutex_lock(g_lock);
+    busy = site_busy(u->key);
+    if (busy != NULL && *busy > 0) (*busy)--;
     for (i = 0; i < POOL_SIZE; i++) {
         if (!g_pool[i].in_use) { slot = i; break; }
         if (slot < 0 || now - g_pool[i].idle_since > oldest) {
@@ -350,10 +468,12 @@ static void pool_put(upstream *u)
             slot = i;
         }
     }
-    if (g_pool[slot].in_use) up_close(&g_pool[slot]);
+    if (g_pool[slot].in_use) old = g_pool[slot];  /* close outside the lock */
     g_pool[slot] = *u;
     g_pool[slot].in_use = 1;
     g_pool[slot].idle_since = now;
+    w9xp_mutex_unlock(g_lock);
+    if (old.in_use) up_close_raw(&old);
     memset(u, 0, sizeof(*u));
     u->s = W9XP_BAD_SOCK;
 }
@@ -362,16 +482,20 @@ static void pool_prune(void)
 {
     int i;
     unsigned long now = w9xp_ticks_ms();
+    w9xp_mutex_lock(g_lock);
     for (i = 0; i < POOL_SIZE; i++)
         if (g_pool[i].in_use &&
             (now - g_pool[i].idle_since > POOL_IDLE_MS || !up_alive(&g_pool[i])))
-            up_close(&g_pool[i]);
+            up_close_raw(&g_pool[i]);
+    w9xp_mutex_unlock(g_lock);
 }
 
 static int pool_count(void)
 {
     int i, n = 0;
+    w9xp_mutex_lock(g_lock);
     for (i = 0; i < POOL_SIZE; i++) if (g_pool[i].in_use) n++;
+    w9xp_mutex_unlock(g_lock);
     return n;
 }
 
@@ -386,8 +510,8 @@ static int up_open(upstream *u, int tls, const char *host, unsigned short port)
     if (tls) {
         u->t = w9xtls_connect(g_ctx, host, port, &err);
         if (u->t == NULL) return err;
-        g_handshakes++;
-        if (w9xtls_conn_resumed(u->t)) g_resumed++;
+        stat_add(&g_handshakes);
+        if (w9xtls_conn_resumed(u->t)) stat_add(&g_resumed);
     } else {
         unsigned long addr;
         int r;
@@ -569,11 +693,13 @@ typedef struct {
     char           path[4096];
     unsigned short port;
     int            explicit_port;
-    char          *headers;     /* points into g_reqbuf, CRLF-separated   */
+    char          *headers;     /* points into head, CRLF-separated       */
     long           content_length;
     int            chunked;
     char          *body;
     long           body_len;
+    char           head[MAX_REQ_HEAD + 1];  /* raw request head (keep last:
+                                               read_request clears the rest) */
 } request;
 
 /* Returns 0 ok, else an HTTP status code to answer with (400/411/413/...). */
@@ -581,9 +707,10 @@ static int read_request(w9xp_sock s, request *rq)
 {
     int n = 0, r;
     char *end = NULL, *sp1, *sp2, *line_end, *p;
+    char *g_reqbuf = rq->head;        /* this request's own buffer */
     long have;
 
-    memset(rq, 0, sizeof(*rq));
+    memset(rq, 0, sizeof(*rq) - sizeof(rq->head));
     rq->content_length = -1;
     for (;;) {
         if (n >= MAX_REQ_HEAD) return 431;
@@ -712,6 +839,13 @@ static void send_status(client_out *co)
 {
     char buf[512];
     unsigned long up = (w9xp_ticks_ms() - g_start_ms) / 1000UL;
+    unsigned long req, hs, res, reu, errs;
+    int active, idle = pool_count();
+
+    w9xp_mutex_lock(g_lock);
+    req = g_requests; hs = g_handshakes; res = g_resumed; reu = g_reused;
+    errs = g_errors; active = g_active;
+    w9xp_mutex_unlock(g_lock);
     co_str(co, "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n"
                "Cache-Control: no-cache\r\nConnection: close\r\n\r\n");
     co_str(co, "<HTML><HEAD><TITLE>W9XPROXY</TITLE></HEAD><BODY BGCOLOR=\"#FFFFFF\">"
@@ -725,9 +859,10 @@ static void send_status(client_out *co)
                  "<TR><TD>TLS handshakes (resumed)</TD><TD>%lu (%lu)</TD></TR>\n"
                  "<TR><TD>Reused connections</TD><TD>%lu</TD></TR>\n"
                  "<TR><TD>Idle connections</TD><TD>%d of %d</TD></TR>\n"
+                 "<TR><TD>Browser connections now</TD><TD>%d (up to %d at once)</TD></TR>\n"
                  "<TR><TD>Errors</TD><TD>%lu</TD></TR>\n",
-            w9x_entropy_bits(), up, g_requests, g_handshakes, g_resumed, g_reused,
-            pool_count(), POOL_SIZE, g_errors);
+            w9x_entropy_bits(), up, req, hs, res, reu,
+            idle, POOL_SIZE, active, MAX_CLIENTS, errs);
     co_str(co, buf);
     sprintf(buf, "<TR><TD>Rewrite https links</TD><TD>%s</TD></TR>\n"
                  "<TR><TD>Plain-HTTP fallback</TD><TD>%s</TD></TR>\n"
@@ -765,9 +900,11 @@ static void log_line(const request *rq, int status, const char *how,
                      long bytes, unsigned long ms)
 {
     if (cfg.quiet) return;
+    w9xp_mutex_lock(g_log_lock);
     printf("%s %s -> %d %s %ld bytes %lu ms\n", rq->method, rq->url, status,
            how, bytes, ms);
     fflush(stdout);
+    w9xp_mutex_unlock(g_log_lock);
 }
 
 /* Where the time went: connecting (TCP + TLS handshake, 0 if reused),
@@ -778,12 +915,14 @@ static void log_timing(unsigned long t_start, unsigned long t_conn,
     unsigned long xfer;
     if (cfg.quiet || t_first == 0) return;
     xfer = t_end - t_first;
+    w9xp_mutex_lock(g_log_lock);
     printf("    connect %lu ms, wait %lu ms, transfer %lu ms", t_conn - t_start,
            t_first - t_conn, xfer);
     if (xfer >= 200 && bytes > 0)
         printf(" (%lu KB/s)", (unsigned long)(bytes / 1024L) * 1000UL / xfer);
     printf("\n");
     fflush(stdout);
+    w9xp_mutex_unlock(g_log_lock);
 }
 
 static void error_for_connect(client_out *co, const request *rq, int err,
@@ -791,7 +930,7 @@ static void error_for_connect(client_out *co, const request *rq, int err,
 {
     const char *detail = w9xtls_last_error_detail();
     char msg[600];
-    g_errors++;
+    stat_add(&g_errors);
     switch (err) {
     case W9XTLS_ERR_VERIFY:
     case W9XTLS_ERR_CLOCK:
@@ -854,7 +993,7 @@ static void handle_client(w9xp_sock cs)
     st = read_request(cs, &rq);
     if (st < 0) goto out;                         /* client vanished       */
     t_req = w9xp_ticks_ms();
-    g_requests++;
+    stat_add(&g_requests);
     if (st != 0) {
         send_page(co, st, "Bad Request", "Request not supported",
                   st == 411 ? "Chunked request bodies are not supported." :
@@ -865,7 +1004,7 @@ static void handle_client(w9xp_sock cs)
     }
 
     if (!strcmp(rq.method, "CONNECT")) {
-        g_errors++;
+        stat_add(&g_errors);
         send_page(co, 501, "Not Implemented", "Use http:// addresses",
                   "This browser tried to make its own (outdated) HTTPS "
                   "connection through the proxy. Type the address with "
@@ -916,25 +1055,29 @@ static void handle_client(w9xp_sock cs)
     for (attempt = 0; attempt < 2; attempt++) {
         char key[300];
         make_key(key, tls, rq.host, port);
-        reused = attempt == 0 && pool_take(key, &u);
+        reused = site_acquire(key, &u, attempt == 0);
         if (!reused) {
             err = up_open(&u, tls, rq.host, port);
             if (err == W9XTLS_ERR_CONNECT && tls && upgraded && cfg.fallback &&
                 strcmp(rq.scheme, "https") != 0) {
                 /* Nothing listening on 443: the site has no HTTPS. That is
                  * not a security failure, so use plain HTTP as asked. */
+                site_release(key);
                 tls = 0; upgraded = 0; port = cfg.http_port;
                 sb_free(&extra);
                 build_upstream_headers(&rq, 0, &extra);
+                make_key(key, 0, rq.host, port);
+                site_acquire(key, &u, 0);
                 err = up_open(&u, 0, rq.host, port);
                 how = "fallback-http";
             }
             if (err != W9XTLS_OK) {
+                site_release(key);
                 error_for_connect(co, &rq, err, tls);
                 goto out;
             }
         } else {
-            g_reused++;
+            stat_add(&g_reused);
         }
         t_conn = w9xp_ticks_ms();
 
@@ -967,16 +1110,17 @@ static void handle_client(w9xp_sock cs)
     co_flush(co);
 
     if (rc != W9XHTTP_OK && !rl.headers_sent) {
-        g_errors++;
+        stat_add(&g_errors);
         send_page(co, 502, "Bad Gateway", "Bad response from site",
                   "The site's response could not be read.",
                   w9xhttp_strerror(rc), rq.url);
     } else if (rc != W9XHTTP_OK) {
-        g_errors++;            /* partial page already sent: just close */
+        stat_add(&g_errors);   /* partial page already sent: just close */
     }
     if (!*how)
         how = !tls ? "http" : reused ? "https-reused" :
               w9xtls_conn_resumed(u.t) ? "https-resumed" : "https";
+    w9xp_mutex_lock(g_log_lock);         /* this request's lines together */
     if (rl.abandoned && !cfg.quiet) {
         printf("    browser stopped reading; %s\n",
                rc == W9XHTTP_OK && resp.keep_alive ?
@@ -986,6 +1130,7 @@ static void handle_client(w9xp_sock cs)
     log_line(&rq, rl.headers_sent ? resp.status : 502, how, co->total,
              w9xp_ticks_ms() - t_req);
     log_timing(t_req, t_conn, rl.t_first, w9xp_ticks_ms(), co->total);
+    w9xp_mutex_unlock(g_log_lock);
 
     if (rc == W9XHTTP_OK && resp.keep_alive) pool_put(&u);
     else if (u.t != NULL || u.s != W9XP_BAD_SOCK) up_close(&u);
@@ -999,24 +1144,92 @@ out:
     free(co);
 }
 
+/* One browser connection on its own thread. */
+static void client_thread(void *arg)
+{
+    w9xp_sock cs = *(w9xp_sock *)arg;
+    free(arg);
+    handle_client(cs);
+    w9xp_sock_close_graceful(cs, 1000);
+    w9xtls__thread_exit();          /* free this thread's error text */
+    w9xp_mutex_lock(g_lock);
+    g_active--;
+    w9xp_mutex_unlock(g_lock);
+}
+
+/* Serve cs on a new thread, or right here if MAX_CLIENTS are already busy
+ * or no thread can be started (then the next browser connection waits). */
+static void serve(w9xp_sock cs)
+{
+    w9xp_sock *arg;
+    int start = 0;
+
+    w9xp_mutex_lock(g_lock);
+    if (g_active < MAX_CLIENTS) { g_active++; start = 1; }
+    w9xp_mutex_unlock(g_lock);
+    if (start) {
+        arg = (w9xp_sock *)malloc(sizeof(*arg));
+        if (arg != NULL) {
+            *arg = cs;
+            if (w9xp_thread_start(client_thread, arg) == 0) return;
+            free(arg);
+        }
+        w9xp_mutex_lock(g_lock);
+        g_active--;
+        w9xp_mutex_unlock(g_lock);
+    }
+    handle_client(cs);
+    w9xp_sock_close_graceful(cs, 1000);
+}
+
 /* ---------------------------------------------------------------------- */
 /* Main                                                                   */
 /* ---------------------------------------------------------------------- */
 
 static void usage(void)
 {
-    fprintf(stderr,
+    report(
         "W9XPROXY %s - modern HTTPS for old programs (Win9XTLS %s, wolfSSL %s)\n"
         "usage: W9XPROXY [-p PORT] [-b ADDR] [-q] [--no-rewrite] [--no-fallback]\n"
         "                [--ca FILE] [--seed FILE] [--user-agent STRING]\n"
-        "                [--auto-clock] [--sntp SERVER]\n",
+        "                [--auto-clock] [--sntp SERVER] [--log FILE]\n",
         PROXY_VERSION, w9xtls_version(), w9xtls_wolfssl_version());
 }
 
+/* For the tray icon. */
+void proxy_get_stats(unsigned long *requests, int *active)
+{
+    w9xp_mutex_lock(g_lock);
+    *requests = g_requests;
+    *active = g_active;
+    w9xp_mutex_unlock(g_lock);
+}
+
+void proxy_save_seed(void)
+{
+    if (cfg.seed) w9x_entropy_save_seedfile(cfg.seed);
+}
+
+static void accept_loop(void *arg)
+{
+    w9xp_sock ls = *(w9xp_sock *)arg;
+    for (;;) {
+        w9xp_sock cs;
+        int r = w9xp_tcp_accept(ls, 5000, &cs, NULL);
+        if (r == W9XP_TIMEOUT) { pool_prune(); continue; }
+        if (r != W9XP_OK) continue;
+        serve(cs);
+    }
+}
+
+#ifdef W9XPROXY_TRAY
+int proxy_main(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
     w9xtls_options opt;
-    w9xp_sock ls;
+    static w9xp_sock ls;
     int i, err;
 
     cfg.port = 8080;
@@ -1045,33 +1258,47 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--user-agent") && i + 1 < argc) cfg.user_agent = argv[++i];
         else if (!strcmp(a, "--ca") && i + 1 < argc && cfg.n_ca < MAX_CA)
             cfg.ca[cfg.n_ca++] = argv[++i];
+        else if (!strcmp(a, "--log") && i + 1 < argc) cfg.log = argv[++i];
         else { usage(); return 1; }
     }
+#ifdef W9XPROXY_TRAY
+    if (cfg.log == NULL) cfg.quiet = 1;      /* nowhere to print to */
+#endif
+    if (cfg.log != NULL && freopen(cfg.log, "a", stdout) == NULL) {
+        report("cannot open log file %s\n", cfg.log);
+        return 1;
+    }
 
+    g_lock = w9xp_mutex_new();
+    g_log_lock = w9xp_mutex_new();
+    if (g_lock == NULL || g_log_lock == NULL) {
+        report("out of memory\n");
+        return 2;
+    }
     err = w9xtls_global_init(cfg.seed);
     if (err != W9XTLS_OK) {
-        fprintf(stderr, "init: %s (%s)\n", w9xtls_strerror(err),
-                w9xtls_last_error_detail());
+        report("init: %s (%s)\n", w9xtls_strerror(err),
+               w9xtls_last_error_detail());
         return 2;
     }
     w9xtls_options_default(&opt);
     opt.alpn = "http/1.1";
     g_ctx = w9xtls_ctx_new(&opt);
     if (g_ctx == NULL) {
-        fprintf(stderr, "context: %s\n", w9xtls_last_error_detail());
+        report("context: %s\n", w9xtls_last_error_detail());
         return 2;
     }
     for (i = 0; i < cfg.n_ca; i++) {
         int r = w9xtls_ctx_add_ca_file(g_ctx, cfg.ca[i]);
         if (r < 0) {
-            fprintf(stderr, "--ca %s: %s\n", cfg.ca[i], w9xtls_last_error_detail());
+            report("--ca %s: %s\n", cfg.ca[i], w9xtls_last_error_detail());
             return 2;
         }
     }
     {
         int r = w9xtls_ctx_add_local_cas(g_ctx);
         if (r < 0) {
-            fprintf(stderr, "ROOTS.PEM: %s\n", w9xtls_last_error_detail());
+            report("ROOTS.PEM: %s\n", w9xtls_last_error_detail());
             return 2;
         }
         if (r > 0) printf("Trusting %d extra root(s) from ROOTS.PEM.\n", r);
@@ -1080,12 +1307,12 @@ int main(int argc, char **argv)
 
     if (!strcmp(cfg.bind_str, "0.0.0.0")) cfg.bind_addr = 0;
     else if (w9xp_resolve4(cfg.bind_str, &cfg.bind_addr) != W9XP_OK) {
-        fprintf(stderr, "bad listen address %s\n", cfg.bind_str);
+        report("bad listen address %s\n", cfg.bind_str);
         return 1;
     }
     if (w9xp_tcp_listen(cfg.bind_addr, cfg.port, 16, &ls) != W9XP_OK) {
-        fprintf(stderr, "cannot listen on %s:%u (OS error %d) - is it already running?\n",
-                cfg.bind_str, (unsigned)cfg.port, w9xp_last_os_error());
+        report("cannot listen on %s:%u (OS error %d) - is W9XPROXY already running?\n",
+               cfg.bind_str, (unsigned)cfg.port, w9xp_last_os_error());
         return 2;
     }
     for (i = 0; i < POOL_SIZE; i++) g_pool[i].s = W9XP_BAD_SOCK;
@@ -1098,16 +1325,17 @@ int main(int argc, char **argv)
            (unsigned)cfg.port);
     if (!strcmp(cfg.bind_str, "0.0.0.0"))
         printf("WARNING: listening on all interfaces; other machines can use this proxy.\n");
+#ifdef W9XPROXY_TRAY
+    fflush(stdout);
+    if (w9xp_thread_start(accept_loop, &ls) != 0) {
+        report("cannot start the proxy thread\n");
+        return 2;
+    }
+    return tray_run(cfg.port, strcmp(cfg.bind_str, "0.0.0.0") ? cfg.bind_str : "127.0.0.1");
+#else
     printf("Status page: http://w9xproxy/   Stop with Ctrl+C.\n");
     fflush(stdout);
-
-    for (;;) {
-        w9xp_sock cs;
-        int r = w9xp_tcp_accept(ls, 5000, &cs, NULL);
-        if (r == W9XP_TIMEOUT) { pool_prune(); continue; }
-        if (r != W9XP_OK) continue;
-        handle_client(cs);
-        w9xp_sock_close_graceful(cs, 1000);
-    }
-    /* not reached */
+    accept_loop(&ls);
+    return 0;                                   /* not reached */
+#endif
 }

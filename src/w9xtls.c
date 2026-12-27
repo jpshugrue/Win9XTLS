@@ -75,6 +75,7 @@ struct w9xtls_ctx {
     } pool[W9XTLS_POOL_SLOTS];
     int              pool_max;      /* 0 = keep-alive off                  */
     int              no_gzip;       /* fetch API: don't ask for gzip       */
+    w9xp_mutex      *lock;          /* guards slots[] and pool[]           */
 };
 
 struct w9xtls_conn {
@@ -103,7 +104,26 @@ struct w9xtls_conn {
 
 static int  g_initialized;
 static char g_seed_path[260];
-static char g_detail[256];
+
+/* Thread safety. Different connections may be used from different threads
+ * at once. g_lock guards library-wide state (entropy pool, library clock);
+ * each context has its own lock for its session and keep-alive caches;
+ * wolfSSL locks its own shared state. The error detail is per thread. */
+static w9xp_mutex *g_lock;
+
+#define DETAIL_SZ 256
+static char g_detail_fallback[DETAIL_SZ];  /* before init, or no TLS slot */
+
+static char *detail_buf(void)
+{
+    char *p = (char *)w9xp_tls_get();
+    if (p != NULL) return p;
+    p = (char *)malloc(DETAIL_SZ);
+    if (p != NULL && w9xp_tls_set(p) == 0) { p[0] = '\0'; return p; }
+    free(p);
+    return g_detail_fallback;
+}
+#define g_detail (detail_buf())
 
 /* ---------------------------------------------------------------------- */
 /* Library clock                                                          */
@@ -194,20 +214,28 @@ static int clock_sync(const char *server, long *offset_s)
 static int clock_auto_fix(void)
 {
     long before = g_clock_offset, off = 0;
-    char keep[sizeof(g_detail)];
+    char keep[DETAIL_SZ];
     unsigned long now = w9xp_ticks_ms();
+    int ok;
 
     if (g_clock_mode != W9XTLS_CLOCK_AUTO) return 0;
-    if (g_clock_tried && now - g_clock_last_try < 600000UL) return 0;
+    w9xp_mutex_lock(g_lock);           /* one SNTP attempt at a time */
+    before = g_clock_offset;
+    if (g_clock_tried && now - g_clock_last_try < 600000UL) {
+        w9xp_mutex_unlock(g_lock);
+        return 0;
+    }
     g_clock_tried = 1;
     g_clock_last_try = now;
     strcpy(keep, g_detail);
-    if (clock_sync(g_clock_server, &off) != W9XTLS_OK) {
+    ok = clock_sync(g_clock_server, &off) == W9XTLS_OK;
+    w9xp_mutex_unlock(g_lock);
+    if (!ok) {
         /* keep the original certificate error, add why SNTP didn't help */
-        char why[sizeof(g_detail)];
+        char why[DETAIL_SZ];
         strcpy(why, g_detail);
         strcpy(g_detail, keep);
-        if (strlen(g_detail) + strlen(why) + 4 < sizeof(g_detail)) {
+        if (strlen(g_detail) + strlen(why) + 4 < DETAIL_SZ) {
             strcat(g_detail, " (");
             strcat(g_detail, why);
             strcat(g_detail, ")");
@@ -226,19 +254,25 @@ int W9XTLS_CALL w9xtls_set_clock_mode(int mode, const char *sntp_server)
     if (mode != W9XTLS_CLOCK_SYSTEM && mode != W9XTLS_CLOCK_AUTO) return W9XTLS_ERR_ARG;
     if (sntp_server != NULL && strlen(sntp_server) >= sizeof(g_clock_server))
         return W9XTLS_ERR_ARG;
+    w9xp_mutex_lock(g_lock);
     g_clock_mode = mode;
     strcpy(g_clock_server, sntp_server ? sntp_server : "");
     g_clock_tried = 0;
     if (mode == W9XTLS_CLOCK_SYSTEM) g_clock_offset = 0;
+    w9xp_mutex_unlock(g_lock);
     return W9XTLS_OK;
 }
 
 int W9XTLS_CALL w9xtls_sync_clock(const char *sntp_server, long *offset_s)
 {
     if (offset_s) *offset_s = 0;
+    int r;
     if (!g_initialized) return W9XTLS_ERR_INIT;
     g_detail[0] = '\0';
-    return clock_sync(sntp_server, offset_s);
+    w9xp_mutex_lock(g_lock);
+    r = clock_sync(sntp_server, offset_s);
+    w9xp_mutex_unlock(g_lock);
+    return r;
 }
 
 long W9XTLS_CALL w9xtls_clock_offset(void)
@@ -255,11 +289,11 @@ static void set_detail(const char *a, const char *b)
 {
     size_t n = 0;
     g_detail[0] = '\0';
-    if (a) { strncpy(g_detail, a, sizeof(g_detail) - 1); g_detail[sizeof(g_detail) - 1] = '\0'; }
+    if (a) { strncpy(g_detail, a, DETAIL_SZ - 1); g_detail[DETAIL_SZ - 1] = '\0'; }
     n = strlen(g_detail);
-    if (b && n + 2 < sizeof(g_detail)) {
-        strncat(g_detail, ": ", sizeof(g_detail) - n - 1);
-        strncat(g_detail, b, sizeof(g_detail) - strlen(g_detail) - 1);
+    if (b && n + 2 < DETAIL_SZ) {
+        strncat(g_detail, ": ", DETAIL_SZ - n - 1);
+        strncat(g_detail, b, DETAIL_SZ - strlen(g_detail) - 1);
     }
 }
 
@@ -275,7 +309,7 @@ static void set_detail_wolf(const char *what, int werr)
     wolfSSL_ERR_error_string_n((unsigned long)werr, buf, sizeof(buf));
     sprintf(num, " (wolfSSL %d)", werr);
     set_detail(what, buf);
-    strncat(g_detail, num, sizeof(g_detail) - strlen(g_detail) - 1);
+    strncat(g_detail, num, DETAIL_SZ - strlen(g_detail) - 1);
 }
 
 const char *W9XTLS_CALL w9xtls_last_error_detail(void)
@@ -329,6 +363,10 @@ int W9XTLS_CALL w9xtls_global_init(const char *seed_file)
         g_init_count++;
         return W9XTLS_OK;
     }
+    if (g_lock == NULL) g_lock = w9xp_mutex_new();
+    if (g_lock == NULL) return W9XTLS_ERR_NOMEM;
+    w9xp_tls_init();                   /* without it: one shared detail */
+    w9x_entropy_set_lock(g_lock);
     g_detail[0] = '\0';
 
     if (w9xp_net_init() != W9XP_OK) {
@@ -371,6 +409,16 @@ void W9XTLS_CALL w9xtls_global_cleanup(void)
     wolfSSL_Cleanup();
     w9xp_net_cleanup();
     g_initialized = 0;
+    w9x_entropy_set_lock(NULL);
+    w9xp_tls_cleanup();                /* frees this thread's detail text */
+    w9xp_mutex_free(g_lock);
+    g_lock = NULL;
+}
+
+void w9xtls__thread_exit(void)
+{
+    char *p = (char *)w9xp_tls_get();
+    if (p != NULL) { w9xp_tls_set(NULL); free(p); }
 }
 
 void W9XTLS_CALL w9xtls_entropy_event(unsigned long msg, unsigned long wparam,
@@ -488,6 +536,8 @@ w9xtls_ctx *W9XTLS_CALL w9xtls_ctx_new(const w9xtls_options *opt)
     if (!g_initialized) { set_detail("call w9xtls_global_init first", NULL); return NULL; }
     ctx = (w9xtls_ctx *)calloc(1, sizeof(*ctx));
     if (ctx == NULL) return NULL;
+    ctx->lock = w9xp_mutex_new();
+    if (ctx->lock == NULL) { free(ctx); return NULL; }
     if (opt) ctx->opt = *opt; else w9xtls_options_default(&ctx->opt);
     ctx->pool_max = W9XTLS_POOL_SLOTS;      /* keep-alive on by default */
     if (ctx->opt.timeout_ms == 0) ctx->opt.timeout_ms = DEFAULT_TIMEOUT_MS;
@@ -503,7 +553,12 @@ w9xtls_ctx *W9XTLS_CALL w9xtls_ctx_new(const w9xtls_options *opt)
         method = wolfSSLv23_client_method();
 
     ctx->wctx = wolfSSL_CTX_new(method);
-    if (ctx->wctx == NULL) { free(ctx); set_detail("wolfSSL_CTX_new failed", NULL); return NULL; }
+    if (ctx->wctx == NULL) {
+        w9xp_mutex_free(ctx->lock);
+        free(ctx);
+        set_detail("wolfSSL_CTX_new failed", NULL);
+        return NULL;
+    }
     if (maxv == W9XTLS_TLS_ANY && minv != W9XTLS_TLS13)
         wolfSSL_CTX_SetMinVersion(ctx->wctx, WOLFSSL_TLSV1_2);
 
@@ -602,7 +657,9 @@ void W9XTLS_CALL w9xtls_ctx_forget_sessions(w9xtls_ctx *ctx)
 {
     int i;
     if (ctx == NULL) return;
+    w9xp_mutex_lock(ctx->lock);
     for (i = 0; i < W9XTLS_SESSION_SLOTS; i++) slot_clear(&ctx->slots[i]);
+    w9xp_mutex_unlock(ctx->lock);
 }
 
 /* Remove and return the stored session for host:port (the caller owns it).
@@ -611,17 +668,20 @@ void W9XTLS_CALL w9xtls_ctx_forget_sessions(w9xtls_ctx *ctx)
 static WOLFSSL_SESSION *sess_take(w9xtls_ctx *ctx, const char *host,
                                   unsigned short port)
 {
+    WOLFSSL_SESSION *s = NULL;
     int i;
+    w9xp_mutex_lock(ctx->lock);
     for (i = 0; i < W9XTLS_SESSION_SLOTS; i++) {
         struct sess_slot *sl = &ctx->slots[i];
         if (sl->sess != NULL && sl->port == port && host_eq(sl->host, host)) {
-            WOLFSSL_SESSION *s = sl->sess;
+            s = sl->sess;
             sl->sess = NULL;
             slot_clear(sl);
-            return s;
+            break;
         }
     }
-    return NULL;
+    w9xp_mutex_unlock(ctx->lock);
+    return s;
 }
 
 /* Store a copy of the connection's session, replacing any older one for the
@@ -648,6 +708,7 @@ static void sess_store(w9xtls_conn *c)
         copy->timeout = 7200;   /* no public setter in this wolfSSL profile */
     if (c->spare) { wolfSSL_SESSION_free(c->spare); c->spare = NULL; }
 
+    w9xp_mutex_lock(ctx->lock);
     now = w9xp_ticks_ms();
     for (i = 0; i < W9XTLS_SESSION_SLOTS && sl == NULL; i++) {
         struct sess_slot *t = &ctx->slots[i];
@@ -667,6 +728,7 @@ static void sess_store(w9xtls_conn *c)
     sl->stamp = now;
     sl->port = c->port;
     strcpy(sl->host, c->host);
+    w9xp_mutex_unlock(ctx->lock);
     c->sess_saved = 1;
 }
 
@@ -703,20 +765,27 @@ static void sess_restore_spare(w9xtls_conn *c)
     c->spare = NULL;
     if (sp == NULL) return;
     if (c->sess_saved || c->ctx == NULL) { wolfSSL_SESSION_free(sp); return; }
+    w9xp_mutex_lock(c->ctx->lock);
     for (i = 0; i < W9XTLS_SESSION_SLOTS && sl == NULL; i++) {
         struct sess_slot *t = &c->ctx->slots[i];
         if (t->sess != NULL && t->port == c->port && host_eq(t->host, c->host))
             sl = t;             /* another connection stored a newer one */
     }
-    if (sl != NULL) { wolfSSL_SESSION_free(sp); return; }
-    for (i = 0; i < W9XTLS_SESSION_SLOTS && sl == NULL; i++)
-        if (c->ctx->slots[i].sess == NULL) sl = &c->ctx->slots[i];
-    if (sl == NULL) { wolfSSL_SESSION_free(sp); return; }
-    sl->sess = sp;
-    sl->stamp = w9xp_ticks_ms();
-    sl->port = c->port;
-    strcpy(sl->host, c->host);
-    c->sess_saved = 1;
+    if (sl != NULL) sl = NULL;  /* keep the newer one; drop ours */
+    else {
+        for (i = 0; i < W9XTLS_SESSION_SLOTS && sl == NULL; i++)
+            if (c->ctx->slots[i].sess == NULL) sl = &c->ctx->slots[i];
+    }
+    if (sl != NULL) {
+        sl->sess = sp;
+        sl->stamp = w9xp_ticks_ms();
+        sl->port = c->port;
+        strcpy(sl->host, c->host);
+        c->sess_saved = 1;
+        sp = NULL;
+    }
+    w9xp_mutex_unlock(c->ctx->lock);
+    if (sp != NULL) wolfSSL_SESSION_free(sp);
 }
 
 /* Called after the handshake and after reads. TLS 1.2 sessions are usable
@@ -759,8 +828,10 @@ void W9XTLS_CALL w9xtls_ctx_set_keepalive(w9xtls_ctx *ctx, int max_idle)
     if (ctx == NULL) return;
     if (max_idle < 0) max_idle = 0;
     if (max_idle > W9XTLS_POOL_SLOTS) max_idle = W9XTLS_POOL_SLOTS;
+    w9xp_mutex_lock(ctx->lock);
     ctx->pool_max = max_idle;
     for (i = max_idle; i < W9XTLS_POOL_SLOTS; i++) pool_drop(ctx, i);
+    w9xp_mutex_unlock(ctx->lock);
 }
 
 void W9XTLS_CALL w9xtls_ctx_set_gzip(w9xtls_ctx *ctx, int on)
@@ -784,9 +855,11 @@ w9xtls_conn *w9xtls__pool_take(w9xtls_ctx *ctx, const char *host,
                                unsigned short port)
 {
     unsigned long now = w9xp_ticks_ms();
+    w9xtls_conn *found = NULL;
     int i;
     if (!w9xtls__pool_enabled(ctx)) return NULL;
-    for (i = 0; i < ctx->pool_max; i++) {
+    w9xp_mutex_lock(ctx->lock);
+    for (i = 0; i < ctx->pool_max && found == NULL; i++) {
         w9xtls_conn *c = ctx->pool[i].conn;
         if (c == NULL) continue;
         if (now - ctx->pool[i].since > POOL_IDLE_MS || !w9xtls_conn_alive(c)) {
@@ -795,10 +868,11 @@ w9xtls_conn *w9xtls__pool_take(w9xtls_ctx *ctx, const char *host,
         }
         if (c->port == port && host_eq(c->host, host)) {
             ctx->pool[i].conn = NULL;
-            return c;
+            found = c;
         }
     }
-    return NULL;
+    w9xp_mutex_unlock(ctx->lock);
+    return found;
 }
 
 /* Park a connection for reuse (closing the oldest if the pool is full), or
@@ -810,6 +884,7 @@ void w9xtls__pool_put(w9xtls_ctx *ctx, w9xtls_conn *c)
     if (c == NULL) return;
     if (!w9xtls__pool_enabled(ctx)) { w9xtls_close(c); return; }
     c->deadline = 0;
+    w9xp_mutex_lock(ctx->lock);
     for (i = 0; i < ctx->pool_max && slot < 0; i++)
         if (ctx->pool[i].conn == NULL) slot = i;
     if (slot < 0) {
@@ -821,6 +896,7 @@ void w9xtls__pool_put(w9xtls_ctx *ctx, w9xtls_conn *c)
     }
     ctx->pool[slot].conn = c;
     ctx->pool[slot].since = now;
+    w9xp_mutex_unlock(ctx->lock);
 }
 
 void W9XTLS_CALL w9xtls_ctx_free(w9xtls_ctx *ctx)
@@ -830,6 +906,7 @@ void W9XTLS_CALL w9xtls_ctx_free(w9xtls_ctx *ctx)
     for (i = 0; i < W9XTLS_POOL_SLOTS; i++) pool_drop(ctx, i);
     w9xtls_ctx_forget_sessions(ctx);
     if (ctx->wctx) wolfSSL_CTX_free(ctx->wctx);
+    w9xp_mutex_free(ctx->lock);
     free(ctx);
 }
 

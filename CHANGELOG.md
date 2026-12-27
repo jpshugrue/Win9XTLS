@@ -3,6 +3,28 @@
 All notable changes to Win9XTLS. Versions follow [semantic versioning](https://semver.org/);
 `W9XTLS_ABI_VERSION` tracks the binary interface of `W9XTLS.DLL` separately.
 
+## Unreleased
+
+### Added
+- W9XPROXY serves several browser connections at once (up to 16), so a
+  slow site or a big download no longer holds up the rest of a page. At
+  most 2 upstream connections per site are open at a time; further
+  requests wait for one and reuse it, so slow PCs don't run several full
+  handshakes in parallel. The status page shows the current connections.
+- `W9XPTRAY.EXE`: W9XPROXY as a tray icon instead of a console window, with
+  a menu for the status page, **Start with Windows** and **Exit**.
+- W9XPROXY `--log FILE`.
+- Tests: `thread_test` (8 threads on one context) and `make tsan-test`
+  (the end-to-end tests under ThreadSanitizer; in CI too); parallel
+  W9XPROXY tests.
+
+### Changed
+- The library is thread-safe: different connections may run on different
+  threads at once, sharing one context. wolfSSL is no longer built
+  `SINGLE_THREADED`; the entropy pool, library clock, session cache and
+  keep-alive pool are locked, and `w9xtls_last_error_detail()` is per
+  thread. Open Watcom builds use the multithreaded C runtime (`-mthreads`).
+
 ## 0.6.0 - 2026-12-25
 
 About twice as fast: release binaries are now built with MinGW-w64.

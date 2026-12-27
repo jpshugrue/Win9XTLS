@@ -199,6 +199,16 @@ if [ -x "$FT" ]; then
     sed 's/^/       /' fetch.log
   fi
 fi
+
+# Several threads sharing one context, if built.
+TT="$(dirname "$W9XGET")/thread_test"
+if [ -x "$TT" ]; then
+  if "$TT" ca_ec.pem "$PORT" >thread.log 2>&1; then
+    PASS=$((PASS + 1)); grep '^ok' thread.log
+  else
+    FAIL=$((FAIL + 1)); sed 's/^/       /' thread.log | head -40
+  fi
+fi
 stop_server
 
 # The SNTP clock fallback: the "PC clock" is set 10 years back, a fake SNTP

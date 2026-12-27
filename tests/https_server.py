@@ -14,7 +14,7 @@
   /redir-proto 302 to //localhost:PORT/hello
   /redir-http  302 to http://localhost:PORT/hello (must be refused)
   /redir-loop  302 to itself          /redir-chain  301 to /redir-rel
-  /slow        100 bytes, one every 200 ms
+  /slow        100 bytes, one every 200 ms   /slow3  15 of them (3 s)
   /conns       number of connections accepted so far
   /gz          ~38 KB of text, gzip-compressed if the client accepts it
   /gz-bad      the same with a wrong CRC-32   /gz-big  20 times larger
@@ -146,14 +146,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
             self.wfile.flush()
             self.close_connection = True
-        elif p == "/slow":
-            # Drips one byte every 200 ms for 20 s: only an overall deadline
-            # stops this (each read succeeds well within any timeout).
+        elif p in ("/slow", "/slow3"):
+            # Drips one byte every 200 ms for 20 s (/slow3: 3 s): only an
+            # overall deadline stops this (each read succeeds well within any
+            # timeout).
+            n = 100 if p == "/slow" else 15
             self.send_response(200)
-            self.send_header("Content-Length", "100")
+            self.send_header("Content-Length", str(n))
             self.end_headers()
             try:
-                for _ in range(100):
+                for _ in range(n):
                     self.wfile.write(b"x")
                     self.wfile.flush()
                     time.sleep(0.2)

@@ -111,9 +111,12 @@
       proxy now finishes downloads up to 512 KB so the connection is reused
 - [x] IE 3 requests "/wiki/\"" on every Wikipedia page (1.3 MB article):
       URLs containing a raw quote are now rejected immediately
-- [ ] System-tray mode (no console window) and an optional autostart entry
-- [ ] Concurrency for parallel browser connections (needs a thread-safe
-      wolfSSL build or one TLS worker with a request queue)
+- [x] System-tray mode: W9XPTRAY.EXE (same proxy, a padlock icon, menu with
+      status page, Start with Windows, Exit) (0.7; to test on 9x)
+- [x] Concurrency for parallel browser connections: the library is now
+      thread-safe (wolfSSL locks, per-context and global locks, per-thread
+      error text); W9XPROXY serves up to 16 browser connections at once
+      with at most 2 upstream connections per site (0.7; to test on 9x)
 - [ ] Optional HTML simplification for modern pages (strip scripts, etc.)
 
 ## 0.4: nicer for applications

@@ -127,8 +127,14 @@ the roadmap.
   functions.
 - **Memory:** the DLL never hands out memory for the caller to free (it has
   its own C runtime heap). Strings it returns are static.
-- **Threads:** wolfSSL is built `SINGLE_THREADED`; callers must use the
-  library from one thread at a time.
+- **Threads:** connections may run on different threads at once. wolfSSL
+  locks its shared state with CRITICAL_SECTIONs (POSIX: pthread mutexes);
+  no atomic instructions API is used, since Windows 95 lacks
+  `InterlockedCompareExchange`. Win9XTLS locks the entropy pool and library
+  clock (one global lock) and each context's session and keep-alive caches
+  (one lock per context); the error detail is kept per thread (TlsAlloc).
+  `make tsan-test` runs the end-to-end tests under ThreadSanitizer, including
+  eight threads sharing one context and W9XPROXY's parallel connections.
 - **Fetch API:** one connection per call with `Connection: close`;
   session resumption keeps repeat calls cheap. Redirects are followed only
   to `https://` (a redirect to `http://` is an error, never a silent

@@ -80,6 +80,28 @@ int           w9xp_exe_dir(char *buf, unsigned cap);
 
 /* Entropy sources. Each call adds what it can to the global pool via
  * w9x_entropy_add() and returns the number of bits it credited. */
+/* ---- Threads and locks ---------------------------------------------------
+ * Windows: CRITICAL_SECTION and _beginthreadex (both on Windows 95); POSIX:
+ * pthreads. Mutexes are recursive (a thread may lock one it already holds). */
+typedef struct w9xp_mutex w9xp_mutex;
+w9xp_mutex *w9xp_mutex_new(void);              /* NULL if out of memory     */
+void        w9xp_mutex_free(w9xp_mutex *m);     /* NULL is fine              */
+void        w9xp_mutex_lock(w9xp_mutex *m);     /* NULL: no-op               */
+void        w9xp_mutex_unlock(w9xp_mutex *m);
+
+void w9xp_sleep_ms(unsigned long ms);
+
+/* Run fn(arg) on a new thread that cleans up after itself (nobody joins
+ * it). Returns 0, or -1 if the thread could not be started. */
+int  w9xp_thread_start(void (*fn)(void *arg), void *arg);
+
+/* One pointer of thread-local storage for the library (the error detail
+ * text). w9xp_tls_init must be called once before threads start. */
+int   w9xp_tls_init(void);                      /* 0 ok, -1 failed          */
+void  w9xp_tls_cleanup(void);
+void *w9xp_tls_get(void);                       /* NULL until set            */
+int   w9xp_tls_set(void *p);
+
 unsigned w9xp_entropy_os(void);     /* CryptGenRandom / /dev/urandom        */
 unsigned w9xp_entropy_system(void); /* process, memory, disk, cursor state  */
 unsigned w9xp_entropy_jitter(unsigned samples); /* high-res timer jitter    */

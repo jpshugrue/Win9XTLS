@@ -7,6 +7,9 @@
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200112L
 #endif
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 600          /* PTHREAD_MUTEX_RECURSIVE */
+#endif
 #if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE
 #endif
@@ -26,6 +29,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <time.h>
+#include <pthread.h>
 
 #include "w9x_platform.h"
 #include "w9x_entropy.h"
@@ -370,4 +374,90 @@ int w9xp_exe_dir(char *buf, unsigned cap)
     if (strlen(path) + 1 > cap) return -1;
     strcpy(buf, path);
     return 0;
+}
+
+/* ---- Threads and locks -------------------------------------------------- */
+struct w9xp_mutex { pthread_mutex_t m; };
+
+w9xp_mutex *w9xp_mutex_new(void)
+{
+    pthread_mutexattr_t a;
+    w9xp_mutex *m = (w9xp_mutex *)malloc(sizeof(*m));
+    if (m == NULL) return NULL;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    if (pthread_mutex_init(&m->m, &a) != 0) { free(m); m = NULL; }
+    pthread_mutexattr_destroy(&a);
+    return m;
+}
+
+void w9xp_mutex_free(w9xp_mutex *m)
+{
+    if (m == NULL) return;
+    pthread_mutex_destroy(&m->m);
+    free(m);
+}
+
+void w9xp_mutex_lock(w9xp_mutex *m)   { if (m) pthread_mutex_lock(&m->m); }
+void w9xp_mutex_unlock(w9xp_mutex *m) { if (m) pthread_mutex_unlock(&m->m); }
+
+void w9xp_sleep_ms(unsigned long ms)
+{
+    struct timespec ts;
+    ts.tv_sec = (time_t)(ms / 1000UL);
+    ts.tv_nsec = (long)(ms % 1000UL) * 1000000L;
+    nanosleep(&ts, NULL);
+}
+
+struct thread_start { void (*fn)(void *); void *arg; };
+
+static void *thread_main(void *p)
+{
+    struct thread_start ts = *(struct thread_start *)p;
+    free(p);
+    ts.fn(ts.arg);
+    return NULL;
+}
+
+int w9xp_thread_start(void (*fn)(void *arg), void *arg)
+{
+    pthread_t t;
+    pthread_attr_t a;
+    int r;
+    struct thread_start *ts = (struct thread_start *)malloc(sizeof(*ts));
+    if (ts == NULL) return -1;
+    ts->fn = fn; ts->arg = arg;
+    pthread_attr_init(&a);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    r = pthread_create(&t, &a, thread_main, ts);
+    pthread_attr_destroy(&a);
+    if (r != 0) { free(ts); return -1; }
+    return 0;
+}
+
+static pthread_key_t g_tls_key;
+static int           g_tls_ok;
+
+int w9xp_tls_init(void)
+{
+    if (g_tls_ok) return 0;
+    if (pthread_key_create(&g_tls_key, free) != 0) return -1;
+    g_tls_ok = 1;
+    return 0;
+}
+
+void w9xp_tls_cleanup(void)
+{
+    if (!g_tls_ok) return;
+    free(pthread_getspecific(g_tls_key));   /* the calling thread's buffer */
+    pthread_setspecific(g_tls_key, NULL);
+    pthread_key_delete(g_tls_key);
+    g_tls_ok = 0;
+}
+
+void *w9xp_tls_get(void) { return g_tls_ok ? pthread_getspecific(g_tls_key) : NULL; }
+
+int w9xp_tls_set(void *p)
+{
+    return g_tls_ok && pthread_setspecific(g_tls_key, p) == 0 ? 0 : -1;
 }

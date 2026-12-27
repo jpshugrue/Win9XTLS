@@ -10,8 +10,11 @@
  *   - TLS 1.3 + TLS 1.2 client, nothing older.
  *   - Algorithms modern servers (Wikimedia, Google, Cloudflare, ...) negotiate.
  *   - Fast on a Pentium without AES instructions: ChaCha20-Poly1305 first.
- *   - No threads, no filesystem, no sockets inside wolfSSL: Win9XTLS supplies
- *     I/O callbacks and the RNG seed itself.
+ *   - No filesystem, no sockets inside wolfSSL: Win9XTLS supplies I/O
+ *     callbacks and the RNG seed itself.
+ *   - Thread-safe: wolfSSL's shared state (session cache, CA table, reference
+ *     counts) is locked, so different connections can run on different
+ *     threads. Windows: CRITICAL_SECTION (Windows 95 has it); POSIX: pthreads.
  */
 #ifndef W9XTLS_USER_SETTINGS_H
 #define W9XTLS_USER_SETTINGS_H
@@ -26,7 +29,21 @@
 #define WOLFSSL_HAVE_MIN
 #define WOLFSSL_HAVE_MAX
 #endif
-#define SINGLE_THREADED          /* no mutex / atomic API use               */
+/* Not SINGLE_THREADED (see above). No atomics API: Windows 95 lacks
+ * InterlockedCompareExchange, and plain mutexes are fast enough here. */
+#define WOLFSSL_NO_ATOMICS
+#if defined(__WATCOMC__)
+/* wolfSSL's Open Watcom thread types need uintptr_t, which its headers don't
+ * provide there; supply them. (wolfSSL only needs mutexes from us; its own
+ * thread helper is compiled but never used.) */
+#  define WOLFSSL_USER_THREADING
+#  ifndef __ASSEMBLER__
+typedef unsigned int  THREAD_RETURN;
+typedef unsigned long THREAD_TYPE;   /* a pointer-sized handle */
+#  endif
+#  define WOLFSSL_THREAD __stdcall   /* what _beginthreadex expects */
+#  define INVALID_THREAD_VAL ((THREAD_TYPE)-1)
+#endif
 #define NO_FILESYSTEM            /* CAs are loaded from memory              */
 #define WOLFSSL_USER_IO          /* we install recv/send callbacks          */
 #define NO_WRITEV
