@@ -214,7 +214,8 @@ machine's folder.
    `http://en.wikipedia.org/wiki/Windows_98`. The log should show requests
    overlapping (several starting before others finish), the status page a
    non-zero **Browser connections now** while it loads, and no more than
-   two `https` or `https-resumed` connections per site at a time.
+   four `https` or `https-resumed` connections per site at a time. Use
+   `W9XPROXY --log PROXY.LOG` to get the log as a file.
 6. Tray mode: close W9XPROXY, then double-click `W9XPTRAY.EXE`. A padlock
    appears next to the clock; its tooltip counts requests. Double-click it
    for the status page, browse as before, then right-click: tick **Start

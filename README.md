@@ -124,8 +124,9 @@ addresses with **`http://`**.
   plain HTTP unless you pass `--no-fallback`.
 - **Several browser connections are served at once** (up to 16), so a slow
   site or a big download doesn't hold up the rest of the page. To keep slow
-  PCs quick, at most 2 connections per site are open at a time; further
-  requests wait for one of them and reuse it.
+  PCs quick, at most 4 connections per site are open at a time
+  (`--per-site N` changes that); further requests wait for one of them and
+  reuse it.
 - **Connections are reused** (up to 8 idle), so a page with many images
   costs one handshake rather than one per image.
 - **New connections to a site already visited resume the TLS session**

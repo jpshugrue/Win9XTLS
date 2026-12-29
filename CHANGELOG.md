@@ -8,12 +8,14 @@ All notable changes to Win9XTLS. Versions follow [semantic versioning](https://s
 ### Added
 - W9XPROXY serves several browser connections at once (up to 16), so a
   slow site or a big download no longer holds up the rest of a page. At
-  most 2 upstream connections per site are open at a time; further
-  requests wait for one and reuse it, so slow PCs don't run several full
-  handshakes in parallel. The status page shows the current connections.
+  most 4 upstream connections per site are open at a time (`--per-site N`,
+  1-8); further requests wait for one and reuse it, so slow PCs don't run
+  many full handshakes in parallel. The status page shows the current
+  connections.
 - `W9XPTRAY.EXE`: W9XPROXY as a tray icon instead of a console window, with
   a menu for the status page, **Start with Windows** and **Exit**.
-- W9XPROXY `--log FILE`.
+- W9XPROXY `--log FILE`. The "browser stopped reading" note now follows
+  the request it belongs to (it used to come before it).
 - Tests: `thread_test` (8 threads on one context) and `make tsan-test`
   (the end-to-end tests under ThreadSanitizer; in CI too); parallel
   W9XPROXY tests.

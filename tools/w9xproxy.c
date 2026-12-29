@@ -29,6 +29,7 @@
  *   --http-port N  port used when falling back to plain HTTP (testing; 80)
  *   --upgrade-localhost  treat "localhost" like a public name (testing)
  *   --log FILE     append the request log to FILE instead of the console
+ *   --per-site N   upstream connections per site at once (1-8, default 4)
  *
  * W9XPTRAY.EXE is the same proxy without a console window: an icon next to
  * the clock with a menu (status page, start with Windows, exit). It takes
@@ -46,10 +47,12 @@
  * Design: one thread per browser connection (up to MAX_CLIENTS at once), so
  * a slow site or a big download doesn't hold up the rest of the page. A
  * small pool of idle upstream connections lets requests reuse TLS sessions
- * instead of handshaking per image, and at most MAX_PER_SITE upstream
- * connections per site are open at once: a full handshake costs ~0.5 s of
- * CPU on a Pentium, so starting several in parallel would only slow the
- * page down. Requests beyond that wait for a connection to come free.
+ * instead of handshaking per image, and at most --per-site (default 4)
+ * upstream connections per site are open at once: a full handshake costs
+ * ~0.5 s of CPU on a Pentium 166, so starting many in parallel would only
+ * slow the page down. Requests beyond that wait for a connection to come
+ * free. (2 was too few: one image the browser reads slowly holds a
+ * connection for many seconds, and the rest of the page queued behind it.)
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -70,7 +73,7 @@
 #define CLIENT_TIMEOUT_MS 30000UL
 #define MAX_CA            8
 #define MAX_CLIENTS       16  /* browser connections served at once       */
-#define MAX_PER_SITE      2   /* upstream connections per site at once    */
+#define MAX_PER_SITE      4   /* default upstream connections per site    */
 #define SITE_WAIT_MS      30000UL  /* wait for a free one, then open anyway */
 /* If the browser hangs up mid-download (IE 3 does this for images it cannot
  * display), keep reading up to this much so the upstream connection stays
@@ -93,6 +96,7 @@ static struct {
     const char    *ca[MAX_CA];
     int            n_ca;
     const char    *log;
+    int            per_site;
 } cfg;
 
 #ifdef W9XPROXY_TRAY
@@ -422,7 +426,7 @@ static int pool_take_locked(const char *key, upstream *out)
 }
 
 /* Get a connection to key for a request: an idle pooled one (returns 1), or
- * permission to open a new one (returns 0). Waits while MAX_PER_SITE
+ * permission to open a new one (returns 0). Waits while --per-site
  * connections to the site are busy, so the next request usually reuses
  * one of them instead of paying for another handshake. */
 static int site_acquire(const char *key, upstream *out, int allow_pooled)
@@ -438,7 +442,7 @@ static int site_acquire(const char *key, upstream *out, int allow_pooled)
             return 1;
         }
         busy = site_busy(key);
-        if (busy == NULL || *busy < MAX_PER_SITE ||
+        if (busy == NULL || *busy < cfg.per_site ||
             w9xp_ticks_ms() - start > SITE_WAIT_MS) {
             if (busy) (*busy)++;
             w9xp_mutex_unlock(g_lock);
@@ -1121,15 +1125,16 @@ static void handle_client(w9xp_sock cs)
         how = !tls ? "http" : reused ? "https-reused" :
               w9xtls_conn_resumed(u.t) ? "https-resumed" : "https";
     w9xp_mutex_lock(g_log_lock);         /* this request's lines together */
-    if (rl.abandoned && !cfg.quiet) {
+    log_line(&rq, rl.headers_sent ? resp.status : 502, how, co->total,
+             w9xp_ticks_ms() - t_req);
+    log_timing(t_req, t_conn, rl.t_first, w9xp_ticks_ms(), co->total);
+    if (rl.abandoned && !cfg.quiet) {    /* a note on the request above */
         printf("    browser stopped reading; %s\n",
                rc == W9XHTTP_OK && resp.keep_alive ?
                "finished the download so the connection can be reused" :
                "response too large to finish, connection dropped");
+        fflush(stdout);
     }
-    log_line(&rq, rl.headers_sent ? resp.status : 502, how, co->total,
-             w9xp_ticks_ms() - t_req);
-    log_timing(t_req, t_conn, rl.t_first, w9xp_ticks_ms(), co->total);
     w9xp_mutex_unlock(g_log_lock);
 
     if (rc == W9XHTTP_OK && resp.keep_alive) pool_put(&u);
@@ -1192,7 +1197,7 @@ static void usage(void)
         "W9XPROXY %s - modern HTTPS for old programs (Win9XTLS %s, wolfSSL %s)\n"
         "usage: W9XPROXY [-p PORT] [-b ADDR] [-q] [--no-rewrite] [--no-fallback]\n"
         "                [--ca FILE] [--seed FILE] [--user-agent STRING]\n"
-        "                [--auto-clock] [--sntp SERVER] [--log FILE]\n",
+        "                [--auto-clock] [--sntp SERVER] [--log FILE] [--per-site N]\n",
         PROXY_VERSION, w9xtls_version(), w9xtls_wolfssl_version());
 }
 
@@ -1236,6 +1241,7 @@ int main(int argc, char **argv)
     cfg.bind_str = "127.0.0.1";
     cfg.https_port = 443;
     cfg.http_port = 80;
+    cfg.per_site = MAX_PER_SITE;
     cfg.rewrite = 1;
     cfg.fallback = 1;
     cfg.seed = "W9XTLS.RND";
@@ -1259,6 +1265,10 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--ca") && i + 1 < argc && cfg.n_ca < MAX_CA)
             cfg.ca[cfg.n_ca++] = argv[++i];
         else if (!strcmp(a, "--log") && i + 1 < argc) cfg.log = argv[++i];
+        else if (!strcmp(a, "--per-site") && i + 1 < argc) {
+            cfg.per_site = atoi(argv[++i]);
+            if (cfg.per_site < 1 || cfg.per_site > 8) { usage(); return 1; }
+        }
         else { usage(); return 1; }
     }
 #ifdef W9XPROXY_TRAY

@@ -116,7 +116,9 @@
 - [x] Concurrency for parallel browser connections: the library is now
       thread-safe (wolfSSL locks, per-context and global locks, per-thread
       error text); W9XPROXY serves up to 16 browser connections at once
-      with at most 2 upstream connections per site (0.7; to test on 9x)
+      with at most 4 upstream connections per site (0.7). 98 SE + IE: works
+      (Wikipedia Earth, ~140 requests, no errors); with 2 per site, slowly
+      read images held the connections and others waited up to 13 s
 - [ ] Optional HTML simplification for modern pages (strip scripts, etc.)
 
 ## 0.4: nicer for applications

@@ -416,8 +416,8 @@ def main():
     ok(good == 10, "10 parallel requests, all byte-exact (%d good)" % good)
     after = direct_conns()
     new = after - before - 1          # minus our own direct connection
-    ok(before >= 0 and 1 <= new <= 2,
-       "at most 2 connections to one site at once (%d opened for 10 requests)" % new)
+    ok(before >= 0 and 1 <= new <= 4,
+       "at most 4 connections to one site at once (%d opened for 10 requests)" % new)
     st, h, body, sl = get("http://w9xproxy/")
     ok(st == 200 and b"Browser connections now" in body, "status page shows browser connections")
     stop(px)
