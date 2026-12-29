@@ -112,13 +112,16 @@
 - [x] IE 3 requests "/wiki/\"" on every Wikipedia page (1.3 MB article):
       URLs containing a raw quote are now rejected immediately
 - [x] System-tray mode: W9XPTRAY.EXE (same proxy, a padlock icon, menu with
-      status page, Start with Windows, Exit) (0.7; to test on 9x)
+      status page, Start with Windows, Exit) (0.7). 98 SE: icon, tooltip,
+      status page, Start with Windows across a restart, Exit all work
 - [x] Concurrency for parallel browser connections: the library is now
       thread-safe (wolfSSL locks, per-context and global locks, per-thread
       error text); W9XPROXY serves up to 16 browser connections at once
       with at most 4 upstream connections per site (0.7). 98 SE + IE: works
       (Wikipedia Earth, ~140 requests, no errors); with 2 per site, slowly
-      read images held the connections and others waited up to 13 s
+      read images held the connections and others waited up to 13 s; with
+      4, mostly under 1 s (worst 6 s). RUNTESTS 10/10 and W9XDLLT 22/22 on
+      95, 98 SE and ME with the thread-safe library
 - [ ] Optional HTML simplification for modern pages (strip scripts, etc.)
 
 ## 0.4: nicer for applications
@@ -150,6 +153,11 @@
       resumed); full `RUNTESTS.BAT` 11/11 on both 95 and 98 SE
 - [x] `W9XDLLT.EXE` on Windows ME: 16/16 (summary 585 ms full, 155 ms
       resumed); full `RUNTESTS.BAT` 11/11
+- [ ] 98 SE in 86Box freezes completely when any of our console programs
+      is started by double-clicking it in Explorer (W9XGET, W9XPROXY; 0.5
+      Watcom and 0.6/0.7 MinGW builds alike). Typed at an MS-DOS Prompt they
+      run fine, and W9XPTRAY (a Windows program) is fine. To check: does a
+      Windows console program such as PING.EXE freeze the same way?
 - [ ] Windows 98 SE in 86Box froze completely when `RUNTESTS.BAT` ran from
       the CD image, but runs fine from `C:\W9XTLS`. Cause not found
       (suspect the emulated CD drive); copy files to the hard disk first
