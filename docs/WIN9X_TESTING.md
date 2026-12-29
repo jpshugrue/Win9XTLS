@@ -118,6 +118,12 @@ straight from the CD image. Use the `COPY` command rather than selecting
 files in Explorer: Explorer hides `.DLL` files by default, so `W9XTLS.DLL`
 gets left behind.
 
+**Start console programs from an MS-DOS Prompt.** In 86Box, Windows 98 SE
+freezes completely when any console program is double-clicked in Explorer.
+Microsoft's own `PING.EXE` does it too, so it isn't a Win9XTLS bug. Typed at
+an MS-DOS Prompt, `W9XGET`, `W9XPROXY` and the tests run normally.
+`W9XPTRAY.EXE` is a Windows program, so double-clicking it is fine.
+
 Files copied from a CD stay read-only, so when updating to a newer build,
 clear that first or `COPY` says "Access denied":
 

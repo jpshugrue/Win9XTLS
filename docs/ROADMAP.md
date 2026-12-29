@@ -153,11 +153,11 @@
       resumed); full `RUNTESTS.BAT` 11/11 on both 95 and 98 SE
 - [x] `W9XDLLT.EXE` on Windows ME: 16/16 (summary 585 ms full, 155 ms
       resumed); full `RUNTESTS.BAT` 11/11
-- [ ] 98 SE in 86Box freezes completely when any of our console programs
-      is started by double-clicking it in Explorer (W9XGET, W9XPROXY; 0.5
-      Watcom and 0.6/0.7 MinGW builds alike). Typed at an MS-DOS Prompt they
-      run fine, and W9XPTRAY (a Windows program) is fine. To check: does a
-      Windows console program such as PING.EXE freeze the same way?
+- [x] 98 SE in 86Box freezes completely when a console program is started
+      by double-clicking it in Explorer. Not ours: Microsoft's PING.EXE
+      freezes the same way, while W9XGET and W9XPROXY run fine from an
+      MS-DOS Prompt and W9XPTRAY is fine. Documented in WIN9X_TESTING.md;
+      to recheck on the real PIII
 - [ ] Windows 98 SE in 86Box froze completely when `RUNTESTS.BAT` ran from
       the CD image, but runs fine from `C:\W9XTLS`. Cause not found
       (suspect the emulated CD drive); copy files to the hard disk first
