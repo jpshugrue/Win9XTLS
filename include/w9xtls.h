@@ -38,7 +38,7 @@
 extern "C" {
 #endif
 
-#define W9XTLS_VERSION_STRING "0.6.0"
+#define W9XTLS_VERSION_STRING "0.7.0"
 
 /* Calling convention and linkage of every function below. */
 #if defined(_WIN32) || defined(__NT__)

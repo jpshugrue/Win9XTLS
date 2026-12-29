@@ -3,7 +3,7 @@
 All notable changes to Win9XTLS. Versions follow [semantic versioning](https://semver.org/);
 `W9XTLS_ABI_VERSION` tracks the binary interface of `W9XTLS.DLL` separately.
 
-## Unreleased
+## 0.7.0 - 2026-12-29
 
 ### Added
 - W9XPROXY serves several browser connections at once (up to 16), so a
